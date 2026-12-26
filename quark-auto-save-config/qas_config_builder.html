@@ -1,0 +1,2006 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>夸克自动转存 · 配置工具</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --line: #e3e6ea;
+    --text: #1f2329;
+    --muted: #8a919c;
+    --primary: #2b6ef6;
+    --primary-dark: #1f57c9;
+    --danger: #e5484d;
+    --ok: #1a7f37;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 20px 60px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 6px; font-weight: 600; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 13px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin-bottom: 16px;
+  }
+  .card h2 {
+    font-size: 15px;
+    margin: 0 0 4px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card .hint { color: var(--muted); font-size: 12px; margin: 0 0 14px; }
+  .grid { display: grid; gap: 12px; }
+  .g2 { grid-template-columns: 1fr 1fr; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 800px) { .g2, .g3, .g4 { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input[type=text], input[type=password], input[type=date], select, textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    font-size: 13px;
+    font-family: inherit;
+    background: #fff;
+    color: var(--text);
+    outline: none;
+    transition: border-color .15s;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+  textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .row {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 10px;
+    background: #fafbfc;
+  }
+  .row-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .row-head b { color: var(--text); font-size: 13px; font-weight: 600; }
+  button {
+    font-family: inherit;
+    font-size: 13px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all .15s;
+  }
+  button:hover { border-color: var(--primary); color: var(--primary); }
+  button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  button.primary:hover { background: var(--primary-dark); border-color: var(--primary-dark); color: #fff; }
+  button.del { padding: 3px 10px; font-size: 12px; color: var(--danger); border-color: #f3c9ca; }
+  button.del:hover { background: #fff1f1; border-color: var(--danger); }
+  button.mini { padding: 3px 10px; font-size: 12px; }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 1px 8px;
+    border-radius: 20px;
+    background: #eef3ff;
+    color: var(--primary);
+    font-weight: 500;
+  }
+  .badge.warn { background: #fff3d6; color: #8a6100; }
+  .inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .inline label { margin: 0; font-size: 12.5px; color: var(--text); }
+  .status { font-size: 12px; color: var(--muted); }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--danger); }
+  .warn-box {
+    display: none;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid #ffdca8;
+    background: #fffbf0;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: #8a6100;
+    white-space: pre-wrap;
+  }
+  .preset-chip {
+    display: inline-block;
+    font-size: 12px;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: #fff;
+    cursor: pointer;
+    margin: 0 6px 6px 0;
+  }
+  .preset-chip:hover { border-color: var(--primary); color: var(--primary); }
+  .empty { color: var(--muted); font-size: 12.5px; padding: 6px 0; }
+  .adv { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .adv.open { display: block; }
+  code { background: #eef0f3; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  /* 弹层 */
+  .modal-mask { display: none; position: fixed; inset: 0; background: rgba(15,20,30,.42); z-index: 100; }
+  .modal-mask.open { display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .modal-box { background: var(--card); border-radius: 12px; width: 100%; max-width: 860px; max-height: 82vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(0,0,0,.22); }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .modal-head b { font-size: 14px; }
+  .modal-body { padding: 14px 16px; overflow: auto; font-size: 13px; }
+  .mb-hint { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
+  /* 预览弹窗：统计徽章 + 轻量表格 */
+  .pv-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .pv-chip { display: inline-block; padding: 3px 12px; border-radius: 99px; font-size: 12px; border: 1px solid var(--line); background: #fff; }
+  .pv-chip.ok { color: #0a7d43; border-color: #bfe5cf; background: #f0faf4; }
+  .pv-chip.warn { color: #b45309; border-color: #f6dfb8; background: #fffaf0; }
+  .pv-chip.mut { color: var(--muted); background: #f7f8fa; }
+  .pv-dir { border: 1px solid var(--line); border-left: 3px solid var(--primary); border-radius: 8px; background: #f8f9fb; padding: 9px 12px; margin: 0 0 12px; }
+  .pv-dir .pv-lbl { display: inline-block; color: var(--muted); font-size: 11.5px; margin-right: 10px; vertical-align: 1px; }
+  .pv-dir .pv-pathv { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; word-break: break-all; }
+  .pv-dir .pv-sub { color: var(--muted); font-size: 12px; margin-top: 5px; }
+  .ptable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .ptable th { position: sticky; top: 0; background: var(--card); color: var(--muted); font-size: 11.5px; font-weight: 500; text-align: left; padding: 7px 8px; border-bottom: 1.5px solid var(--line); white-space: nowrap; }
+  .ptable td { border: none; border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; word-break: break-all; vertical-align: top; }
+  .ptable tbody tr:nth-child(even) td { background: rgba(148, 163, 184, .07); }
+  .ptable tr.dim td { color: var(--muted); }
+  .pv-name { font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+  .pv-res { display: inline-block; padding: 1px 8px; border-radius: 4px; font-size: 11.5px; margin-right: 6px; white-space: nowrap; }
+  .pv-res.ok { color: #0a7d43; background: #eaf7f0; }
+  .pv-res.skip { color: #b45309; background: #fdf3e3; }
+  .pv-res.no { color: var(--muted); background: rgba(148, 163, 184, .15); }
+  .pv-res.dir { color: #1d4ed8; background: #e8f0fe; }
+  .pv-rule { margin-bottom: 10px; font-size: 12.5px; }
+  .pv-rule > div { line-height: 26px; }
+  .pv-k { color: var(--muted); font-size: 11.5px; display: inline-block; min-width: 64px; }
+  .pv-badge { display: inline-block; padding: 1px 8px; border-radius: 4px; font-family: Consolas, "Courier New", monospace; font-size: 12px; margin: 0 4px 2px 0; word-break: break-all; border: 1px solid var(--line); background: #eef2f7; color: #334155; }
+  .pv-badge.magic { color: #1d4ed8; background: #e8f0fe; border-color: #c9dbf8; }
+  .pv-crumb { display: flex; flex-wrap: wrap; align-items: center; font-size: 12.5px; margin-bottom: 10px; }
+  .pv-crumb .pv-home, .pv-crumb a { color: var(--primary); cursor: pointer; text-decoration: none; }
+  .pv-crumb .pv-home:hover, .pv-crumb a:hover { text-decoration: underline; }
+  .pv-crumb .pv-sep { color: var(--muted); padding: 0 5px; }
+  .pv-crumb .pv-cur { color: var(--fg, #1f2329); font-weight: 600; }
+  .pv-folder { color: var(--primary); cursor: pointer; }
+  .pv-folder:hover { text-decoration: underline; }
+  .pv-warn { background: #fff7ed; border: 1px solid #fed7aa; color: #b45309; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; margin-bottom: 10px; }
+  .dim { color: var(--muted); }
+  .logpre { white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; font-size: 12px; margin: 0; }
+  /* 确认弹窗（复用弹层样式，窄一点） */
+  .cfm-box { max-width: 430px; }
+  .cfm-body { padding: 18px 16px 14px; font-size: 13.5px; white-space: pre-wrap; overflow: auto; max-height: 55vh; line-height: 1.6; }
+  .cfm-btns { display: flex; gap: 10px; justify-content: flex-end; padding: 0 16px 16px; }
+  .cfm-alert .cfm-btns { justify-content: center; }
+  .cfm-alert .cfm-cancel { display: none; }
+  #cfmInput { display: none; width: 100%; box-sizing: border-box; margin-top: 10px; font-family: Consolas, "Courier New", monospace; font-size: 12px; line-height: 1.5; resize: vertical; }
+  /* 任务卡片：默认折叠，点标题行展开（对齐原版 WebUI 交互） */
+  .task-row .row-head { cursor: pointer; }
+  .task-row > .task-body { display: none; padding-top: 4px; }
+  .task-row.open > .task-body { display: block; }
+  .task-summary { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .surl { display: flex; gap: 8px; align-items: center; }
+  .surl input { flex: 1; min-width: 0; }
+  .surl-open { flex-shrink: 0; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; text-decoration: none; color: inherit; font-size: 12.5px; white-space: nowrap; }
+  .surl-open:hover { border-color: var(--primary); color: var(--primary); }
+  /* 任务编辑：横排表单行（标签左 / 输入右，对齐原版 WebUI） */
+  .frow { display: flex; align-items: center; gap: 10px; margin: 7px 0; }
+  .frow > label { flex: 0 0 78px; margin: 0; text-align: right; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .frow .fbody { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .frow .fbody > input, .frow .fbody > textarea { flex: 1; min-width: 0; width: auto; }
+  .chk { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>夸克自动转存 · 配置工具</h1>
+  <p class="sub">编辑 <code>quark_config.json</code> 配置与运行状态，可直接推送到青龙脚本目录，也可从青龙读回。另支持：同步运行体脚本到青龙、任务正则预览、查看运行日志。凭据存在同目录 <code>qas_push.json</code>。</p>
+
+  <!-- ========== 青龙连接 ========== -->
+  <div class="card">
+    <h2>青龙面板</h2>
+    <p class="hint">密钥在青龙「系统设置 → 应用设置 → 新建应用」生成，权限勾选<b>脚本管理</b>和<b>定时任务</b>。</p>
+    <div class="grid g3">
+      <div>
+        <label>青龙地址</label>
+        <input type="text" id="qlBase" placeholder="http://192.168.1.10:5700">
+      </div>
+      <div>
+        <label>Client ID</label>
+        <input type="text" id="qlCid" placeholder="应用设置里的 Client ID">
+      </div>
+      <div>
+        <label>Client Secret</label>
+        <input type="password" id="qlCs" placeholder="应用设置里的 Client Secret">
+      </div>
+      <div>
+        <label>配置目录（青龙脚本下）</label>
+        <input type="text" id="qlPath" placeholder="quark-auto-save-ql">
+      </div>
+      <div>
+        <label>配置文件名</label>
+        <input type="text" id="qlFile" placeholder="quark_config.json">
+      </div>
+      <div>
+        <label>任务名称（可选，填了才会重启）</label>
+        <input type="text" id="qlCron" placeholder="夸克自动追更">
+      </div>
+      <div style="display:flex;align-items:flex-end">
+        <div class="inline">
+          <input type="checkbox" id="qlRestart" checked>
+          <label for="qlRestart">推送后重启任务（立即按新配置运行）</label>
+        </div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button class="primary" onclick="pullFromQl()">从青龙读取</button>
+      <button class="primary" onclick="pushToQl()">推送到青龙</button>
+      <button onclick="openQl()">打开青龙面板</button>
+      <button onclick="testQl()">测试连接</button>
+      <button onclick="syncScripts()">同步脚本</button>
+      <button onclick="showLog()">运行日志</button>
+      <span id="qlStatus" class="status"></span>
+    </div>
+    <div class="warn-box" id="qlHelp"></div>
+  </div>
+
+  <!-- ========== 导入已有配置 ========== -->
+  <div class="card">
+    <h2>导入已有配置</h2>
+    <p class="hint">粘贴完整的配置 JSON（quark_config.json / 旧版 QAS_CONFIG 内容均可，自动忽略 source / crontab / webui）。</p>
+    <textarea id="importBox" rows="5" placeholder='{"cookie":["..."],"tasklist":[{"taskname":"...","shareurl":"https://pan.quark.cn/s/...","savepath":"/影视"}]}'></textarea>
+    <div class="toolbar">
+      <button class="primary" onclick="importJson()">导入到表单</button>
+      <button onclick="resetForm()">清空表单</button>
+    </div>
+    <div class="warn-box" id="importHelp"></div>
+  </div>
+
+  <!-- ========== 账号 ========== -->
+  <div class="card">
+    <h2>账号 Cookie <span class="badge" id="ckCount">0</span></h2>
+    <p class="hint">第一个账号执行转存任务，其余账号仅签到领空间。需含 <code>__uid</code> 才会执行转存；含 <code>kps</code>/<code>sign</code>/<code>vcode</code> 才会签到。</p>
+    <div id="ckList"></div>
+    <div class="toolbar">
+      <button onclick="addCookie()">+ 添加账号</button>
+      <button onclick="splitCookie()">粘贴多行拆分</button>
+    </div>
+  </div>
+
+  <!-- ========== 任务列表 ========== -->
+  <div class="card">
+    <h2>转存任务 <span class="badge" id="tkCount">0</span></h2>
+    <p class="hint">任务默认折叠，点标题行展开编辑（再点收起）。保存路径留空表示根目录；正则匹配留空则匹配全部文件。新任务会自动继承上一个任务的保存路径（TASKNAME 处会随任务名替换）。</p>
+    <div id="tkList"></div>
+    <div class="toolbar">
+      <button onclick="addTask()">+ 添加任务</button>
+      <button onclick="addTaskFromClipboard()">粘贴导入</button>
+    </div>
+  </div>
+
+  <!-- ========== magic_regex ========== -->
+  <div class="card">
+    <h2>魔法正则 <span class="badge" id="mrCount">0</span></h2>
+    <p class="hint">在任务的「正则匹配」里填 <code>$TV</code> 这样的键名即可引用。下面是常用预设，点一下加入全局配置。</p>
+    <div id="mrPresets"></div>
+    <div id="mrList"></div>
+    <div class="toolbar">
+      <button onclick="addMagicRegex()">+ 添加自定义</button>
+    </div>
+  </div>
+
+  <!-- ========== 插件 ========== -->
+  <div class="card">
+    <h2>插件配置 <span class="badge" id="plCount">0</span></h2>
+    <p class="hint">对应 <code>plugins</code> 字段。插件文件放到 <code>quark-auto-save-ql/plugins/</code> 下，键名与文件名一致（如 <code>emby</code>）。值为 JSON 对象。</p>
+    <div id="plList"></div>
+    <div class="toolbar">
+      <button onclick="addPlugin()">+ 添加插件</button>
+      <button onclick="addPluginPreset()">+ Emby 模板</button>
+    </div>
+  </div>
+
+  <!-- ========== 推送配置 ========== -->
+  <div class="card">
+    <h2>通知推送配置</h2>
+    <p class="hint">对应配置文件里的 <code>push_config</code> 字段。<code>QUARK_SIGN_NOTIFY</code> 设为 false 可关闭签到通知。</p>
+    <div class="grid g2">
+      <div>
+        <label>QUARK_SIGN_NOTIFY</label>
+        <select id="signNotify">
+          <option value="">默认（推送签到结果）</option>
+          <option value="false">false（不推送签到）</option>
+          <option value="true">true（推送签到）</option>
+        </select>
+      </div>
+      <div>
+        <label>额外推送渠道（JSON，可留空）</label>
+        <textarea id="pushExtra" rows="2" placeholder='{"QYWX_KEY":"...","TG_BOT_TOKEN":"..."}'></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 输出 ========== -->
+  <div class="card">
+    <h2>生成的 JSON <span class="badge" id="outSize">0 B</span></h2>
+    <p class="hint">这是将写入青龙 <code>quark_config.json</code> 的完整内容，推送时按原版格式缩进输出。</p>
+    <textarea id="output" rows="16" readonly onclick="this.select()"></textarea>
+    <div class="toolbar">
+      <button class="primary" onclick="copyJson()">复制 JSON</button>
+      <button onclick="downloadJson()">下载 quark_config.json</button>
+      <button onclick="validateOnly()">校验</button>
+      <span id="outStatus" class="status"></span>
+    </div>
+    <div class="warn-box" id="outHelp"></div>
+  </div>
+
+  <!-- ========== 弹层 ========== -->
+  <div id="modalMask" class="modal-mask" onclick="maskClose(event)">
+    <div class="modal-box">
+      <div class="modal-head"><b id="modalTitle"></b><button onclick="closeModal()">关闭</button></div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ========== 确认弹窗 ========== -->
+  <div id="cfmMask" class="modal-mask" onclick="if (event.target === this) cfmResolve(false)">
+    <div class="modal-box cfm-box">
+      <div class="cfm-body" id="cfmMsg"></div>
+      <textarea id="cfmInput" rows="7" style="display:none" placeholder='{"taskname":"剧集名","shareurl":"https://pan.quark.cn/s/xxxx","savepath":"/影视/剧集名"}'></textarea>
+      <div class="cfm-btns">
+        <button class="cfm-cancel" onclick="cfmResolve(false)">取消</button>
+        <button class="primary" id="cfmOk" onclick="cfmResolve(true)">确定</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   状态
+   ============================================================ */
+var state = {
+  cookies: [],
+  push_config: {},
+  plugins: {},
+  magic_regex: {},
+  tasklist: []
+};
+var uid = 1;
+function nid() { return 'r' + (uid++); }
+// 上次从青龙读取/推送时的状态快照：任务状态（taskname+shareurl → {shareurl_ban, addition}）
+// 与顶层 plugins 配置；推送前用它做三方合并，避免覆盖脚本运行期间写入的状态
+var baselineTasks = {};
+var baselinePlugins = {};
+
+/* 内置魔法正则预设 */
+var PRESETS = {
+  "$TV": {
+    pattern: ".*?([Ss]\\d{1,2})?(?:[第EePpXx\\.\\-\\_\\( ]{1,2}|^)(\\d{1,3})(?!\\d).*?\\.(mp4|mkv)",
+    replace: "\\1E\\2.\\3"
+  },
+  "$TV_MAGIC": {
+    pattern: ".*\\.(mp4|mkv|mov|m4v|avi|mpeg|ts)$",
+    replace: "{TASKNAME}.{SXX}E{E}.{EXT}"
+  },
+  "$SHOW_MAGIC": {
+    pattern: "^(?!.*纯享)(?!.*加更)(?!.*抢先)(?!.*预告).*?第\\d+期.*",
+    replace: "{TASKNAME}.{SXX}E{II}.第{E}期{PART}.{EXT}"
+  },
+  "$BLACK_WORD": {
+    pattern: "^(?!.*纯享)(?!.*加更)(?!.*超前企划)(?!.*训练室)(?!.*蒸蒸日上).*",
+    replace: ""
+  }
+};
+
+var TASK_FIELDS = [
+  { k: 'taskname', t: '任务名称', ph: '剧集更新', w: 2 },
+  { k: 'savepath', t: '保存路径', ph: '/影视/剧集', w: 1 },
+  { k: 'shareurl', t: '分享链接', ph: 'https://pan.quark.cn/s/xxxx', w: 3 },
+  { k: 'pattern', t: '正则匹配', ph: '留空匹配全部，或填 $TV', w: 2 },
+  { k: 'replace', t: '正则替换', ph: '留空使用预设替换式', w: 2 }
+];
+
+/* ============================================================
+   工具函数
+   ============================================================ */
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function setStatus(id, msg, cls) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = msg || '';
+  el.className = 'status' + (cls ? ' ' + cls : '');
+}
+function showHelp(id, html) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.style.display = html ? 'block' : 'none';
+  el.textContent = html || '';
+}
+
+/* ---- 状态快照与推送前合并 ---- */
+var STATE_KEYS = ['shareurl_ban', 'addition'];
+function taskSig(t) { return String(t.taskname || '') + '\n' + String(t.shareurl || ''); }
+function snapshotBaseline() {
+  baselineTasks = {};
+  state.tasklist.forEach(function (t) {
+    var snap = {};
+    STATE_KEYS.forEach(function (k) {
+      if (t[k] !== undefined) snap[k] = JSON.parse(JSON.stringify(t[k]));
+    });
+    baselineTasks[taskSig(t)] = snap;
+  });
+  baselinePlugins = {};
+  Object.keys(state.plugins || {}).forEach(function (k) {
+    baselinePlugins[k] = JSON.parse(JSON.stringify(state.plugins[k]));
+  });
+}
+function isPlainObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+function deepEqual(a, b) {
+  if (a === b) return true;
+  var aObj = isPlainObj(a) || Array.isArray(a);
+  var bObj = isPlainObj(b) || Array.isArray(b);
+  if (!aObj || !bObj) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false;
+    return true;
+  }
+  var ka = Object.keys(a), kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  for (var j = 0; j < ka.length; j++) {
+    if (!Object.prototype.hasOwnProperty.call(b, ka[j])) return false;
+    if (!deepEqual(a[ka[j]], b[ka[j]])) return false;
+  }
+  return true;
+}
+function cloneState(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+// 三方合并：server 相对 base 有变化且 local 未改 → 取 server；
+// local 相对 base 有变化 → 取 local；双方都改冲突时以 local 为准
+function merge3(base, server, local) {
+  if (deepEqual(server, base)) return cloneState(local);
+  if (deepEqual(local, base)) return cloneState(server);
+  if ((isPlainObj(base) || base === undefined) && isPlainObj(server) && isPlainObj(local)) {
+    base = base || {};
+    var out = {};
+    var keys = {};
+    Object.keys(base).concat(Object.keys(server), Object.keys(local)).forEach(function (k) { keys[k] = true; });
+    Object.keys(keys).forEach(function (k) {
+      var v = merge3(base[k], server[k], local[k]);
+      if (v !== undefined) out[k] = v;
+    });
+    return out;
+  }
+  return cloneState(local);
+}
+// 推送前把服务器上脚本新写入的状态字段合并进本地配置（按 taskname+shareurl 匹配）
+function mergeServerState(localCfg, latestCfg) {
+  var serverMap = {};
+  ((latestCfg && latestCfg.tasklist) || []).forEach(function (t) {
+    if (isPlainObj(t)) serverMap[taskSig(t)] = t;
+  });
+  var merged = JSON.parse(JSON.stringify(localCfg));
+  (merged.tasklist || []).forEach(function (t) {
+    var st = serverMap[taskSig(t)];
+    if (!st) return; // 新任务或换了分享链接：以本地为准
+    var base = baselineTasks[taskSig(t)] || {};
+    STATE_KEYS.forEach(function (k) {
+      var v = merge3(base[k], st[k], t[k]);
+      if (v === undefined) delete t[k]; else t[k] = v;
+    });
+  });
+  // 顶层 plugins：脚本运行期间可能写回插件配置，与任务状态同理做三方合并
+  var latestPlugins = (latestCfg && isPlainObj(latestCfg.plugins)) ? latestCfg.plugins : {};
+  var localPlugins = isPlainObj(merged.plugins) ? merged.plugins : {};
+  var pluginKeys = {};
+  Object.keys(baselinePlugins).concat(Object.keys(latestPlugins), Object.keys(localPlugins)).forEach(function (k) {
+    pluginKeys[k] = true;
+  });
+  var mergedPlugins = {};
+  Object.keys(pluginKeys).forEach(function (k) {
+    var pv = merge3(baselinePlugins[k], latestPlugins[k], localPlugins[k]);
+    if (pv !== undefined) mergedPlugins[k] = pv;
+  });
+  if (Object.keys(mergedPlugins).length) merged.plugins = mergedPlugins;
+  else delete merged.plugins;
+  return merged;
+}
+
+/* ============================================================
+   青龙连接参数
+   ============================================================ */
+function qlCfg() {
+  return {
+    base: document.getElementById('qlBase').value.trim().replace(/\/+$/, ''),
+    cid: document.getElementById('qlCid').value.trim(),
+    cs: document.getElementById('qlCs').value.trim(),
+    path: (document.getElementById('qlPath').value.trim() || 'quark-auto-save-ql').replace(/^\/+|\/+$/g, '') || 'quark-auto-save-ql',
+    file: document.getElementById('qlFile').value.trim() || 'quark_config.json',
+    cron: document.getElementById('qlCron').value.trim(),
+    restart: document.getElementById('qlRestart').checked
+  };
+}
+
+var saveTimer = null;
+function saveQlCfg() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(function () {
+    fetch('/_cfg', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(qlCfg())
+    }).catch(function () {});
+  }, 400);
+}
+
+function loadQlCfg(c) {
+  document.getElementById('qlBase').value = c.base || '';
+  document.getElementById('qlCid').value = c.cid || '';
+  document.getElementById('qlCs').value = c.cs || '';
+  document.getElementById('qlPath').value = c.path || 'quark-auto-save-ql';
+  document.getElementById('qlFile').value = c.file || 'quark_config.json';
+  document.getElementById('qlCron').value = c.cron || '';
+  document.getElementById('qlRestart').checked = c.restart !== false;
+}
+
+/* ============================================================
+   青龙 API
+   ============================================================ */
+async function api(pathPart, opt, token) {
+  var c = qlCfg();
+  var headers = Object.assign({}, (opt && opt.headers) || {});
+  headers['X-QL-Base'] = c.base;
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  var res = await fetch('/ql' + pathPart, Object.assign({}, opt, { headers: headers }));
+  var body = null;
+  try { body = await res.json(); } catch (e) { body = null; }
+  if (!res.ok) {
+    var httpErr = new Error('HTTP ' + res.status + (body && body.message ? '：' + body.message : ''));
+    httpErr.status = res.status;
+    throw httpErr;
+  }
+  if (body && typeof body.code === 'number' && body.code !== 200) {
+    var apiErr = new Error(body.message || ('返回码 ' + body.code));
+    apiErr.code = body.code;
+    throw apiErr;
+  }
+  return body;
+}
+
+async function getToken() {
+  var c = qlCfg();
+  if (!c.base) throw new Error('请先填青龙地址');
+  if (!c.cid || !c.cs) throw new Error('请先填 Client ID 和 Client Secret');
+  var r = await api('/auth/token?client_id=' + encodeURIComponent(c.cid)
+    + '&client_secret=' + encodeURIComponent(c.cs), { method: 'GET' }, '');
+  if (!r || !r.data || !r.data.token) throw new Error('拿不到 token，请核对 Client ID / Client Secret');
+  return r.data.token;
+}
+
+function openQl() {
+  var b = qlCfg().base;
+  if (!b) { uiAlert('请先填青龙地址'); return; }
+  window.open(b, '_blank', 'noopener');
+}
+
+/* 读取青龙脚本目录下的配置文件文本；文件不存在时返回空字符串 */
+async function fetchQlFile(c, tk) {
+  var r = await api('/scripts/detail?path=' + encodeURIComponent(c.path)
+    + '&file=' + encodeURIComponent(c.file), { method: 'GET' }, tk);
+  var raw = (r && r.data != null) ? r.data : '';
+  if (typeof raw === 'string') return raw;
+  return JSON.stringify(raw);
+}
+
+async function sha256Hex(text) {
+  try {
+    if (!(window.crypto && window.crypto.subtle) || typeof TextEncoder === 'undefined') return null;
+    var buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+      return ('0' + b.toString(16)).slice(-2);
+    }).join('');
+  } catch (e) {
+    return null;
+  }
+}
+
+var qlHistoryUnsupported = false;
+try { qlHistoryUnsupported = localStorage.getItem('qas_history_unsupported') === '1'; } catch (e) {}
+function markHistoryUnsupported() {
+  qlHistoryUnsupported = true;
+  try { localStorage.setItem('qas_history_unsupported', '1'); } catch (e) {}
+}
+
+async function postQlFile(c, tk, content) {
+  return await api('/scripts/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: c.file, path: c.path, content: content })
+  }, tk);
+}
+
+/* 更新已有文件：优先带 skipHistory + expectedHash，旧版青龙不识别时回退普通 PUT */
+async function putQlFile(c, tk, content, oldRaw) {
+  var body = { filename: c.file, path: c.path, content: content };
+  if (!qlHistoryUnsupported && oldRaw) {
+    var h = await sha256Hex(oldRaw);
+    if (h) {
+      var withHistory = Object.assign({}, body, { skipHistory: true, expectedHash: h });
+      try {
+        return await api('/scripts/', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(withHistory)
+        }, tk);
+      } catch (e) {
+        var st = e.status || e.code;
+        if (st !== 400 && st !== 422) throw e;
+        markHistoryUnsupported();
+      }
+    }
+  }
+  return await api('/scripts/', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }, tk);
+}
+
+async function testQl() {
+  setStatus('qlStatus', '连接中…');
+  showHelp('qlHelp', '');
+  try {
+    var c = qlCfg();
+    var tk = await getToken();
+    var raw = await fetchQlFile(c, tk);
+    if (!raw.trim()) {
+      setStatus('qlStatus', '连接正常；未发现配置文件 ' + c.path + '/' + c.file + '（推送时会创建）', 'ok');
+    } else {
+      try { JSON.parse(raw); }
+      catch (e) { throw new Error('连接正常，但 ' + c.path + '/' + c.file + ' 不是合法 JSON：' + e.message); }
+      setStatus('qlStatus', '连接正常，配置文件可读', 'ok');
+    }
+  } catch (e) {
+    setStatus('qlStatus', '连接失败', 'err');
+    showHelp('qlHelp', String(e.message || e));
+  }
+}
+
+/* 从青龙脚本文件读取 → 表单 */
+/* 打开页面时若青龙凭据齐全，自动拉取配置填表单——避免“忘记读取 → 空表单覆盖青龙配置”事故 */
+var formTouched = false;
+function maybeAutoPull() {
+  var c = qlCfg();
+  if (!c.base || !c.cid || !c.cs) return; // 首次使用或凭据不全：不自动拉取
+  pullFromQl(true);
+}
+async function pullFromQl(auto) {
+  var c = qlCfg();
+  setStatus('qlStatus', '读取中…');
+  showHelp('qlHelp', '');
+  try {
+    var tk = await getToken();
+    var raw = await fetchQlFile(c, tk);
+    if (!raw.trim()) {
+      setStatus('qlStatus', '未找到配置文件 ' + c.path + '/' + c.file, 'err');
+      showHelp('qlHelp', '请确认配置目录和文件名，或先推送一次创建该文件。');
+      return;
+    }
+    var cfg;
+    try { cfg = JSON.parse(raw); }
+    catch (e) { throw new Error('配置文件内容不是合法 JSON：' + e.message); }
+    if (!isPlainObj(cfg)) throw new Error('配置文件内容不是 JSON 对象');
+    if (auto && formTouched) {
+      // 自动读取赶到时用户已手动动过表单：不覆盖用户输入，留给手动读取决定
+      setStatus('qlStatus', '自动读取：表单已被手动编辑，已跳过填入（需要时手动点「从青龙读取」）');
+      return;
+    }
+    applyConfigToForm(cfg);
+    setStatus('qlStatus', auto ? '已自动读取青龙配置并填入表单' : '已读取并填入表单', 'ok');
+  } catch (e) {
+    setStatus('qlStatus', '读取失败', 'err');
+    showHelp('qlHelp', String(e.message || e));
+  }
+}
+
+/* 检测“本地空配置 vs 远端有货”的危险推送，返回提醒文本（空串表示安全） */
+function emptyOverwriteWarnings(localCfg, latestCfg) {
+  var warns = [];
+  var lt = (latestCfg.tasklist || []).length;
+  var lc = (localCfg.tasklist || []).length;
+  if (lt > 0 && lc === 0) {
+    warns.push('· 青龙上现有 ' + lt + ' 个任务，本地表单没有任务，推送会把这些任务全部删除');
+  }
+  var latestCookie = (latestCfg.cookie || []).filter(function (x) { return String(x || '').trim(); }).length;
+  var localCookie = (localCfg.cookie || []).filter(function (x) { return String(x || '').trim(); }).length;
+  if (latestCookie > 0 && localCookie === 0) {
+    warns.push('· 青龙上配置了 ' + latestCookie + ' 个账号 Cookie，本地为空，推送会清掉所有账号');
+  }
+  return warns.join('\n');
+}
+
+/* 表单 → 青龙脚本文件 */
+async function pushToQl() {
+  var c = qlCfg();
+  var v = validate();
+  if (!v.ok) {
+    setStatus('qlStatus', '配置有错误，已阻止推送', 'err');
+    showHelp('qlHelp', v.errors);
+    return;
+  }
+  if (v.warnings) {
+    var goOn = await uiConfirm('配置不完整（不影响保存，仅提醒）：\n\n' + v.warnings + '\n\n仍要推送到青龙吗？');
+    if (!goOn) { setStatus('qlStatus', '已取消推送'); return; }
+  }
+  setStatus('qlStatus', '推送中…');
+  showHelp('qlHelp', '');
+  try {
+    var tk = await getToken();
+    var localCfg = JSON.parse(document.getElementById('output').value);
+    var mergedCfg = null;
+    var wrote = false;
+    var attempts = 0;
+
+    while (true) {
+      var raw = await fetchQlFile(c, tk);
+      var latestCfg = null;
+      if (raw.trim()) {
+        try {
+          latestCfg = JSON.parse(raw);
+        } catch (e) {
+          /* 远端现有内容不是合法 JSON，不合并，直接覆盖 */
+          latestCfg = null;
+        }
+      }
+      // 防呆：本地明显是“空配置”而青龙上有完整配置时，推送前最后确认一次
+      if (attempts === 0 && isPlainObj(latestCfg)) {
+        var guard = emptyOverwriteWarnings(localCfg, latestCfg);
+        if (guard) {
+          var goOn2 = await uiConfirm('⚠ 防覆盖提醒：\n\n' + guard
+            + '\n\n出现这个提示通常是因为表单没有先「从青龙读取」。确定仍要用当前表单覆盖青龙配置吗？');
+          if (!goOn2) { setStatus('qlStatus', '已取消推送（防覆盖提醒）'); return; }
+        }
+      }
+      // 推送前与青龙最新值做三方合并，避免覆盖脚本运行期间写入的状态（shareurl_ban / addition / plugins）
+      mergedCfg = isPlainObj(latestCfg) ? mergeServerState(localCfg, latestCfg) : localCfg;
+      if (isPlainObj(latestCfg) && deepEqual(latestCfg, mergedCfg)) {
+        wrote = false;
+        break;
+      }
+      var content = JSON.stringify(mergedCfg, null, 2);
+      try {
+        if (!raw.trim()) {
+          await postQlFile(c, tk, content);
+        } else {
+          await putQlFile(c, tk, content, raw);
+        }
+        wrote = true;
+        break;
+      } catch (e) {
+        // expectedHash 不一致：重新读取远端最新配置再合并（最多重试 2 次）
+        if (e.status === 409 && attempts < 2) {
+          attempts++;
+          continue;
+        }
+        throw e;
+      }
+    }
+
+    var msg = wrote ? ('已写入 ' + c.path + '/' + c.file) : ('配置无变化，未写入 ' + c.path + '/' + c.file);
+
+    // 合并结果已写入青龙，回填表单并刷新状态快照
+    applyConfigToForm(mergedCfg);
+
+    // 可选：重启定时任务
+    if (c.restart && c.cron) {
+      var cl = await api('/crons?searchValue=' + encodeURIComponent(c.cron), { method: 'GET' }, tk);
+      var cronData = (cl && cl.data) || [];
+      if (cronData && !Array.isArray(cronData) && Array.isArray(cronData.data)) cronData = cronData.data;
+      var crons = (Array.isArray(cronData) ? cronData : []).filter(function (x) {
+        return (x.name || '').indexOf(c.cron) >= 0;
+      });
+      if (crons.length) {
+        await api('/crons/run', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(crons.map(function (x) { return x.id; }))
+        }, tk);
+        msg += '，并已触发任务「' + crons[0].name + '」';
+      } else {
+        msg += '，但未找到任务「' + c.cron + '」，未重启';
+      }
+    } else if (c.restart) {
+      msg += '，未填任务名称故未重启';
+    }
+
+    setStatus('qlStatus', msg, 'ok');
+  } catch (e) {
+    setStatus('qlStatus', '推送失败', 'err');
+    showHelp('qlHelp', String(e.message || e));
+  }
+}
+
+/* ============================================================
+   渲染：Cookie
+   ============================================================ */
+function renderCookies() {
+  var box = document.getElementById('ckList');
+  if (!state.cookies.length) {
+    box.innerHTML = '<div class="empty">还没有账号，点下面按钮添加。</div>';
+  } else {
+    box.innerHTML = state.cookies.map(function (v, i) {
+      return '<div class="row">'
+        + '<div class="row-head"><span>第 ' + (i + 1) + ' 个账号'
+        + (i === 0 ? ' <span class="badge">执行转存</span>' : ' <span class="badge warn">仅签到</span>')
+        + '</span><button class="del" onclick="delCookie(' + i + ')">删除</button></div>'
+        + '<textarea rows="3" placeholder="粘贴完整 cookie" oninput="updCookie(' + i + ',this.value)">' + esc(v) + '</textarea>'
+        + '</div>';
+    }).join('');
+  }
+  document.getElementById('ckCount').textContent = state.cookies.length;
+}
+function addCookie() { state.cookies.push(''); renderCookies(); syncOutput(); }
+function delCookie(i) { state.cookies.splice(i, 1); renderCookies(); syncOutput(); }
+function updCookie(i, v) { state.cookies[i] = v; syncOutput(); }
+
+function splitCookie() {
+  var raw = prompt('粘贴一段包含多个账号的 cookie（每个账号一行，或整段粘贴后自动拆分）：');
+  if (!raw) return;
+  var parts = raw.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+  if (parts.length <= 1) {
+    // 尝试按 __uid 分段
+    var seg = raw.split(/(?=__uid=)/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (seg.length > 1) parts = seg;
+  }
+  if (!parts.length) return;
+  state.cookies = state.cookies.filter(function (s) { return s.trim(); }).concat(parts);
+  renderCookies(); syncOutput();
+}
+
+/* ============================================================
+   渲染：任务
+   ============================================================ */
+var taskOpen = new WeakSet(); // 记住哪些任务处于展开状态（跟任务对象走，不怕增删错位）
+
+function renderTasks() {
+  var box = document.getElementById('tkList');
+  if (!state.tasklist.length) {
+    box.innerHTML = '<div class="empty">还没有任务，点下面按钮添加。</div>';
+  } else {
+    // 魔法正则输入联想（内置预设 + 自定义），供 pattern 输入框 list 属性引用
+    var dl = '<datalist id="magicRegex">'
+      + Object.keys(PRESETS).concat(Object.keys(state.magic_regex || {}))
+        .filter(function (k, n, a) { return a.indexOf(k) === n; })
+        .map(function (k) { return '<option value="' + esc(k) + '">'; }).join('')
+      + '</datalist>';
+    box.innerHTML = dl + state.tasklist.map(function (t, i) {
+      var banText = t.shareurl_ban ? String(t.shareurl_ban) : '';
+      var head = '<div class="row-head" onclick="taskHeadClick(event,' + i + ')"><span>#' + (i + 1)
+        + ' · <b id="tt' + i + '">' + esc(t.taskname || '未命名') + '</b>'
+        + ' <span class="task-summary" id="sum' + i + '">' + esc(t.savepath || '/（根目录）') + '</span>'
+        + ' <span class="badge warn" id="ban' + i + '"'
+        + (banText ? ' title="' + esc(banText) + '"' : ' style="display:none"') + '>'
+        + (banText ? '分享已失效' : '') + '</span></span>'
+        + '<span>'
+        + (banText ? '<button class="mini" onclick="clearBan(' + i + ',true)">清除失效状态</button> ' : '')
+        + '<button class="mini" onclick="copyTask(' + i + ')">复制</button> '
+        + '<button class="mini" onclick="previewTask(' + i + ')">预览</button> '
+        + '<button class="mini" onclick="runTask(' + i + ')" title="把此任务以独立配置推送到青龙并立即执行真实转存（不影响主配置与定时任务）">执行</button> '
+        + '<button class="del" onclick="delTask(' + i + ')">删除</button></span></div>';
+
+      var main = '<div class="task-body">';
+      main += '<div class="frow" title="支持子目录链接（Web 端打开分享点入目录后复制浏览器 URL 即可）；支持带提取码链接"><label>任务名称</label><div class="fbody">'
+        + '<input id="tn' + i + '" type="text" value="' + esc(t.taskname || '') + '" placeholder="必填" '
+        + 'oninput="updTask(' + i + ',\'taskname\',this.value)">'
+        + '</div></div>';
+      main += '<div class="frow" title="支持子目录链接与提取码"><label>分享链接</label><div class="fbody">'
+        + '<input type="text" value="' + esc(t.shareurl) + '" placeholder="必填" '
+        + 'oninput="updTask(' + i + ',\'shareurl\',this.value)" onblur="shareUrlBlur(' + i + ')">'
+        + (t.shareurl ? '<a class="surl-open" href="' + esc(t.shareurl) + '" target="_blank" rel="noopener">打开</a>' : '')
+        + '</div></div>';
+      main += '<div class="frow"><label>保存路径</label><div class="fbody">'
+        + '<input id="sp' + i + '" type="text" value="' + esc(t.savepath || '') + '" placeholder="必填（留空为根目录）" '
+        + 'oninput="updTask(' + i + ',\'savepath\',this.value)">'
+        + '</div></div>';
+      main += '<div class="frow" title="匹配表达式留空则转存全部文件；输入 $ 可联想选择魔法预设"><label>保存规则</label><div class="fbody">'
+        + '<button type="button" class="mini" style="flex:0 0 auto" onclick="previewTask(' + i + ')" title="预览正则处理效果：显示分享文件、命中与改名结果">正则处理</button>'
+        + '<input type="text" list="magicRegex" value="' + esc(t.pattern) + '" placeholder="匹配表达式" '
+        + 'oninput="updTask(' + i + ',\'pattern\',this.value)">'
+        + '<input type="text" value="' + esc(t.replace) + '" placeholder="替换表达式（留空用预设）" '
+        + 'oninput="updTask(' + i + ',\'replace\',this.value)">'
+        + '<label class="chk" title="保存时只比较文件名部分，01.mp4 和 01.mkv 视为同一文件，不重复转存"><input type="checkbox" '
+        + (t.ignore_extension ? 'checked' : '') + ' onchange="updTask(' + i + ',\'ignore_extension\',this.checked)">忽略后缀</label>'
+        + '</div></div>';
+      main += '<div class="frow" title="只转存修改日期晚于此文件的文件，几百集大资源或容量不够时非常有用"><label>文件起始</label><div class="fbody">'
+        + '<input type="text" value="' + esc(t.startfid || '') + '" placeholder="可选，起始文件 fid" '
+        + 'oninput="updTask(' + i + ',\'startfid\',this.value)">'
+        + '</div></div>';
+      main += '<div class="frow" title="匹配需更新子目录（含嵌套目录）的正则，多项以 | 分割，如 4k|1080p"><label>更新目录</label><div class="fbody">'
+        + '<input type="text" value="' + esc(t.update_subdir || '') + '" placeholder="可选，子目录追更正则" '
+        + 'oninput="updTask(' + i + ',\'update_subdir\',this.value)">'
+        + '<label class="chk" title="重存模式：先删后存，大资源包推荐；不勾选为递归模式，深层嵌套目录效率低"><input type="checkbox" '
+        + (t.update_subdir_resave_mode ? 'checked' : '') + ' onchange="updTask(' + i + ',\'update_subdir_resave_mode\',this.checked)">重存模式</label>'
+        + '</div></div>';
+      main += '<div class="frow" title="任务到期后自动停用"><label>截止日期</label><div class="fbody">'
+        + '<input type="date" value="' + esc(t.enddate || '') + '" '
+        + 'oninput="updTask(' + i + ',\'enddate\',this.value)">'
+        + '</div></div>';
+      var wk = (t.runweek || []).map(Number);
+      var days = ['一', '二', '三', '四', '五', '六', '日'];
+      main += '<div class="frow" title="只在勾选的星期运行，也可用作任务总开关"><label>运行星期</label><div class="fbody">'
+        + '<label class="chk"><input type="checkbox" ' + (wk.length === 7 ? 'checked' : '')
+        + ' onchange="toggleAllRunweek(' + i + ',this.checked)">全选</label>'
+        + days.map(function (d, n) {
+          var dv = n + 1;
+          return '<label class="chk"><input type="checkbox" ' + (wk.indexOf(dv) >= 0 ? 'checked' : '')
+            + ' onchange="toggleRunweek(' + i + ',' + dv + ',this.checked)">' + d + '</label>';
+        }).join('')
+        + '</div></div>';
+      main += '<div class="frow" title="任务级插件配置（JSON），如 emby 任务通知，可留空"><label>任务插件</label><div class="fbody">'
+        + '<textarea rows="2" placeholder=\'{"emby":{"media_id":"12345"}}\' '
+        + 'oninput="updAddition(' + i + ',this.value)">' + esc(additionText(t.addition)) + '</textarea>'
+        + '</div></div>';
+      main += '</div>';
+
+      var open = taskOpen.has(t) ? ' open' : '';
+      return '<div class="row task-row' + open + '" id="tkRow' + i + '">' + head + main + '</div>';
+    }).join('');
+  }
+  document.getElementById('tkCount').textContent = state.tasklist.length;
+}
+
+function taskHeadClick(ev, i) {
+  // 点标题行整体展开/收起；点行内按钮不触发
+  if (ev.target.closest('button, a, input, select, textarea, label')) return;
+  var t = state.tasklist[i];
+  var row = document.getElementById('tkRow' + i);
+  if (!t || !row) return;
+  var open = !row.classList.contains('open');
+  row.classList.toggle('open', open);
+  if (open) taskOpen.add(t); else taskOpen.delete(t);
+}
+
+/* 分享链接失焦：任务名还是空的话，尝试用链接尾段的名称补上（原版 changeShareurl 逻辑） */
+function shareUrlBlur(i) {
+  var t = state.tasklist[i];
+  if (!t || t.taskname || !t.shareurl) return;
+  try {
+    var m = decodeURIComponent(t.shareurl).match(/\/(\w{32})-([^\/]+)$/);
+    if (m && m[2]) {
+      t.taskname = m[2];
+      var tn = document.getElementById('tn' + i);
+      if (tn) tn.value = t.taskname;
+      var tt = document.getElementById('tt' + i);
+      if (tt) tt.textContent = t.taskname;
+      syncOutput();
+    }
+  } catch (e) { /* 链接解码失败就不管 */ }
+}
+
+function additionText(v) {
+  if (!v || !Object.keys(v).length) return '';
+  try { return JSON.stringify(v); } catch (e) { return ''; }
+}
+
+
+function addTask() {
+  var t = { taskname: '', shareurl: '', savepath: '', pattern: '', replace: '' };
+  // 向上找最近一个带路径和任务名的任务，把路径继承过来：任务名换成 TASKNAME 占位，填任务名时自动替换（原版逻辑）
+  for (var k = state.tasklist.length - 1; k >= 0; k--) {
+    var lt = state.tasklist[k];
+    if (lt && lt.savepath && lt.taskname && String(lt.savepath).indexOf(lt.taskname) >= 0) {
+      t.savepath = String(lt.savepath).split(lt.taskname).join('TASKNAME');
+      break;
+    }
+  }
+  state.tasklist.push(t);
+  taskOpen.add(t); // 新任务自动展开，方便直接填
+  renderTasks(); syncOutput();
+}
+/* 任务复制 / 粘贴导入（对齐原版 copyTaskToClipboard / addTaskForClipboard） */
+function copyTask(i) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  var cp = JSON.parse(JSON.stringify(t));
+  delete cp.addition;      // 插件运行参数不随任务复制（对齐原版）
+  delete cp.shareurl_ban;  // 运行期失效状态不带走
+  copyText(JSON.stringify(cp, null, 2)).then(function (ok) {
+    uiAlert(ok ? '任务「' + (t.taskname || '未命名') + '」的参数已复制到剪贴板\n可用「粘贴导入」恢复，或发给他人导入'
+               : '复制失败（浏览器未授权剪贴板），可到页面底部输出区手动复制任务 JSON');
+  });
+}
+function copyText(text) {
+  var legacy = function () {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).then(function () { return true; })
+      .catch(function () { return legacy(); });
+  }
+  return Promise.resolve(legacy());
+}
+async function addTaskFromClipboard() {
+  var text = '';
+  try {
+    text = (await navigator.clipboard.readText()) || '';
+  } catch (e) { /* 环境不支持自动读剪贴板 → 走手动粘贴框 */ }
+  var looksJson = text.trim().indexOf('{') === 0;
+  if (!looksJson) {
+    text = await uiPrompt('粘贴任务参数（JSON，可用任务行的「复制」按钮获得）：', looksJson ? text : '');
+  }
+  if (!text) return;
+  var obj;
+  try { obj = JSON.parse(text); }
+  catch (e) { uiAlert('解析失败：不是合法 JSON。任务参数可用任务行的「复制」按钮获得。'); return; }
+  if (!isPlainObj(obj)) { uiAlert('解析失败：任务参数应是一个 JSON 对象（{...}）'); return; }
+  var t = { taskname: '', shareurl: '', savepath: '', pattern: '', replace: '' };
+  Object.keys(obj).forEach(function (k) {
+    if (k === 'shareurl_ban') return; // 运行期失效状态不导入
+    t[k] = obj[k];
+  });
+  state.tasklist.push(t);
+  taskOpen.add(t); // 导入的任务自动展开
+  renderTasks(); syncOutput();
+  var row = document.getElementById('tkRow' + (state.tasklist.length - 1));
+  if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  uiAlert('已导入任务「' + (t.taskname || '未命名') + '」，共 ' + state.tasklist.length + ' 个任务');
+}
+
+function delTask(i) { state.tasklist.splice(i, 1); renderTasks(); syncOutput(); }
+function clearBan(i, rerender) {
+  if (!state.tasklist[i]) return;
+  delete state.tasklist[i].shareurl_ban;
+  var el = document.getElementById('ban' + i);
+  if (el) { el.style.display = 'none'; el.textContent = ''; el.removeAttribute('title'); }
+  if (rerender) renderTasks();
+  syncOutput();
+}
+
+function updTask(i, key, val) {
+  var t = state.tasklist[i];
+  t[key] = val;
+  if (key === 'pattern' && val && PRESETS[val] && !state.magic_regex[val]) {
+    // pattern 填了内置魔法预设但 magic_regex 里还没注册 → 自动注册（原版 applyTaskPreset 行为）
+    state.magic_regex[val] = PRESETS[val];
+    renderMagicRegex();
+  }
+  if (key === 'shareurl' && t.shareurl_ban) {
+    // 分享链接变了，旧链接的失效状态不再适用
+    clearBan(i, false);
+  }
+  if (key === 'taskname') {
+    var head = document.getElementById('tt' + i);
+    if (head) head.textContent = val || '未命名';
+    // 保存路径里的 TASKNAME 占位随任务名替换
+    if (val && String(t.savepath || '').indexOf('TASKNAME') >= 0) {
+      t.savepath = String(t.savepath).split('TASKNAME').join(val);
+      var sp = document.getElementById('sp' + i);
+      if (sp) sp.value = t.savepath;
+      var sm2 = document.getElementById('sum' + i);
+      if (sm2) sm2.textContent = t.savepath;
+    }
+  }
+  if (key === 'savepath') {
+    var sm = document.getElementById('sum' + i);
+    if (sm) sm.textContent = val || '/（根目录）';
+  }
+  syncOutput();
+}
+/* 运行星期：复选框交互（对齐原版），勾选后重渲染以同步“全选”状态 */
+function toggleRunweek(i, day, checked) {
+  var t = state.tasklist[i];
+  var w = (t.runweek || []).map(Number);
+  var idx = w.indexOf(day);
+  if (checked && idx < 0) w.push(day);
+  if (!checked && idx >= 0) w.splice(idx, 1);
+  w.sort(function (a, b) { return a - b; });
+  if (w.length) t.runweek = w; else delete t.runweek;
+  renderTasks(); syncOutput();
+}
+function toggleAllRunweek(i, checked) {
+  var t = state.tasklist[i];
+  if (checked) t.runweek = [1, 2, 3, 4, 5, 6, 7]; else delete t.runweek;
+  renderTasks(); syncOutput();
+}
+function updAddition(i, text) {
+  text = (text || '').trim();
+  if (!text) { delete state.tasklist[i].addition; syncOutput(); return; }
+  try {
+    state.tasklist[i].addition = JSON.parse(text);
+    syncOutput();
+  } catch (e) { /* 输入过程中允许中间态非法 */ }
+}
+/* ============================================================
+   渲染：magic_regex
+   ============================================================ */
+function renderMagicPresets() {
+  document.getElementById('mrPresets').innerHTML = Object.keys(PRESETS).map(function (k) {
+    var has = !!state.magic_regex[k];
+    return '<span class="preset-chip" onclick="addPreset(\'' + esc(k) + '\')">'
+      + (has ? '✓ ' : '+ ') + esc(k) + '</span>';
+  }).join('');
+}
+function addPreset(k) {
+  state.magic_regex[k] = JSON.parse(JSON.stringify(PRESETS[k]));
+  renderMagicRegex(); renderMagicPresets(); syncOutput();
+}
+
+function renderMagicRegex() {
+  var keys = Object.keys(state.magic_regex);
+  var box = document.getElementById('mrList');
+  if (!keys.length) {
+    box.innerHTML = '<div class="empty">还没有自定义魔法正则，点上方预设加入。</div>';
+  } else {
+    box.innerHTML = keys.map(function (k, i) {
+      var v = state.magic_regex[k] || {};
+      return '<div class="row">'
+        + '<div class="row-head"><span><b>' + esc(k) + '</b></span>'
+        + '<button class="del" onclick="delMagicRegex(\'' + esc(k) + '\')">删除</button></div>'
+        + '<div class="grid g2">'
+        + '<div><label>pattern</label><input type="text" value="' + esc(v.pattern || '')
+        + '" oninput="updMagicRegex(\'' + esc(k) + '\',\'pattern\',this.value)"></div>'
+        + '<div><label>replace</label><input type="text" value="' + esc(v.replace || '')
+        + '" oninput="updMagicRegex(\'' + esc(k) + '\',\'replace\',this.value)"></div>'
+        + '</div></div>';
+    }).join('');
+  }
+  document.getElementById('mrCount').textContent = keys.length;
+  renderMagicPresets();
+}
+function addMagicRegex() {
+  var k = prompt('魔法正则键名（在任务里用这个键引用，如 $MY_RULE）：');
+  if (!k) return;
+  state.magic_regex[k] = { pattern: '', replace: '' };
+  renderMagicRegex(); syncOutput();
+}
+function delMagicRegex(k) { delete state.magic_regex[k]; renderMagicRegex(); syncOutput(); }
+function updMagicRegex(k, field, val) {
+  if (!state.magic_regex[k]) state.magic_regex[k] = { pattern: '', replace: '' };
+  state.magic_regex[k][field] = val;
+  syncOutput();
+}
+
+/* ============================================================
+   渲染：plugins
+   ============================================================ */
+function renderPlugins() {
+  var keys = Object.keys(state.plugins);
+  var box = document.getElementById('plList');
+  if (!keys.length) {
+    box.innerHTML = '<div class="empty">还没有插件配置。</div>';
+  } else {
+    box.innerHTML = keys.map(function (k) {
+      var v = state.plugins[k] || {};
+      return '<div class="row">'
+        + '<div class="row-head"><span><b>' + esc(k) + '</b></span>'
+        + '<button class="del" onclick="delPlugin(\'' + esc(k) + '\')">删除</button></div>'
+        + '<textarea rows="3" oninput="updPlugin(\'' + esc(k) + '\',this.value)">'
+        + esc(JSON.stringify(v, null, 2)) + '</textarea></div>';
+    }).join('');
+  }
+  document.getElementById('plCount').textContent = keys.length;
+}
+function addPlugin() {
+  var k = prompt('插件名（与 plugins 目录下文件名一致，如 emby）：');
+  if (!k) return;
+  state.plugins[k] = {};
+  renderPlugins(); syncOutput();
+}
+function addPluginPreset() {
+  state.plugins['emby'] = { url: 'http://127.0.0.1:8096', token: '' };
+  renderPlugins(); syncOutput();
+}
+function delPlugin(k) { delete state.plugins[k]; renderPlugins(); syncOutput(); }
+function updPlugin(k, text) {
+  try { state.plugins[k] = JSON.parse(text); syncOutput(); }
+  catch (e) { /* 输入中间态 */ }
+}
+
+/* ============================================================
+   构建 / 同步输出
+   ============================================================ */
+function buildConfig(onlyIndex) {
+  var cfg = {};
+  var ck = state.cookies.map(function (s) { return String(s || '').trim(); }).filter(Boolean);
+  if (ck.length) cfg.cookie = ck;
+
+  // 推送配置
+  var push = {};
+  var sn = document.getElementById('signNotify').value;
+  if (sn) push['QUARK_SIGN_NOTIFY'] = (sn === 'true');
+  var extra = document.getElementById('pushExtra').value.trim();
+  if (extra) {
+    try {
+      var obj = JSON.parse(extra);
+      Object.keys(obj).forEach(function (k) { push[k] = obj[k]; });
+    } catch (e) { /* 非法 JSON 时忽略 */ }
+  }
+  if (Object.keys(push).length) cfg.push_config = push;
+
+  if (Object.keys(state.plugins).length) cfg.plugins = state.plugins;
+  // 内置预设始终随配置下发（对齐原版；用户自定义同名项可覆盖）
+  var mrOut = {};
+  Object.keys(PRESETS).forEach(function (k) { mrOut[k] = PRESETS[k]; });
+  Object.keys(state.magic_regex || {}).forEach(function (k) { mrOut[k] = state.magic_regex[k]; });
+  cfg.magic_regex = mrOut;
+
+  var tasks = [];
+  var KNOWN_TASK_KEYS = ['taskname', 'shareurl', 'savepath', 'pattern', 'replace',
+    'enddate', 'runweek', 'update_subdir', 'ignore_extension',
+    'update_subdir_resave_mode', 'startfid', 'addition'];
+  state.tasklist.forEach(function (t, ti) {
+    if (onlyIndex != null && ti !== onlyIndex) return;
+    if (!t.shareurl && !t.taskname) return;
+    var o = {};
+    o.taskname = t.taskname || '';
+    o.shareurl = t.shareurl || '';
+    o.savepath = t.savepath || '';
+    if (t.pattern) o.pattern = t.pattern;
+    if (t.replace) o.replace = t.replace;
+    if (t.enddate) o.enddate = t.enddate;
+    if (Array.isArray(t.runweek) && t.runweek.length) o.runweek = t.runweek;
+    if (t.update_subdir) o.update_subdir = t.update_subdir;
+    if (t.ignore_extension) o.ignore_extension = true;
+    if (t.update_subdir_resave_mode) o.update_subdir_resave_mode = true;
+    if (t.startfid) o.startfid = t.startfid;
+    if (t.addition && Object.keys(t.addition).length) o.addition = t.addition;
+    // 保留运行时状态字段（如 shareurl_ban）及其他未知字段，避免推送时被裁掉
+    Object.keys(t).forEach(function (k) {
+      if (KNOWN_TASK_KEYS.indexOf(k) >= 0) return;
+      var v = t[k];
+      if (v === undefined || v === null || v === '') return;
+      if (Array.isArray(v) && !v.length) return;
+      if (isPlainObj(v) && !Object.keys(v).length) return;
+      o[k] = v;
+    });
+    tasks.push(o);
+  });
+  if (tasks.length) cfg.tasklist = tasks;
+  return cfg;
+}
+
+function syncOutput() {
+  var cfg = buildConfig();
+  var text = JSON.stringify(cfg, null, 2);
+  document.getElementById('output').value = text;
+  document.getElementById('outSize').textContent = new Blob([text]).size + ' B';
+}
+
+/* ============================================================
+   校验：errors = 硬错误（阻断推送，推上去脚本必挂）；warnings = 软提醒（确认后可推）
+   ============================================================ */
+function validate() {
+  var errors = [];
+  var warnings = [];
+  var cfg = buildConfig();
+
+  if (!state.cookies.filter(function (s) { return String(s || '').trim(); }).length) {
+    warnings.push('没有填写任何账号 cookie（脚本只能空跑，签到/转存都不会执行）');
+  }
+  state.cookies.forEach(function (c, i) {
+    c = String(c || '').trim();
+    if (c && c.indexOf('__uid') < 0) {
+      warnings.push('第 ' + (i + 1) + ' 个账号 cookie 缺少 __uid，该账号只会签到不会转存');
+    }
+  });
+
+  var names = {}; // 任务重名检测
+  state.tasklist.forEach(function (t, i) {
+    var label = '任务 ' + (i + 1) + (t.taskname ? '（' + t.taskname + '）' : '');
+    if (!t.taskname) warnings.push(label + ' 缺少任务名称');
+    if (!t.shareurl) warnings.push(label + ' 缺少分享链接');
+    else if (!/^https?:\/\/pan\.quark\.cn\/s\//.test(t.shareurl)) {
+      warnings.push(label + ' 分享链接格式可疑，应以 https://pan.quark.cn/s/ 开头');
+    }
+    if (t.taskname) {
+      if (names[t.taskname]) warnings.push('任务名称重复：' + t.taskname);
+      names[t.taskname] = true;
+    }
+    if (String(t.savepath || '').indexOf('TASKNAME') >= 0) {
+      warnings.push(label + ' 保存路径还含 TASKNAME 占位未替换（先填任务名称，路径会自动替换）');
+    }
+    // 正则编译检查（硬错误：推上去脚本会抛异常）
+    var pat = t.pattern || '';
+    if (pat && !PRESETS[pat] && !state.magic_regex[pat]) {
+      try { new RegExp(pat); }
+      catch (e) { errors.push(label + ' 正则匹配无法编译：' + e.message); }
+    }
+    var rp = t.replace || '';
+    if (rp && !PRESETS[rp] && !state.magic_regex[rp] && /^\\/.test(rp)) {
+      // 替换式含反斜杠分组引用，跳过
+    }
+    if (t.enddate && !/^\d{4}-\d{2}-\d{2}$/.test(t.enddate)) {
+      errors.push(label + ' 结束日期格式应为 YYYY-MM-DD');
+    }
+  });
+
+  Object.keys(state.magic_regex).forEach(function (k) {
+    var p = (state.magic_regex[k] || {}).pattern;
+    if (!p) return;
+    try { new RegExp(p); }
+    catch (e) { errors.push('魔法正则 ' + k + ' 无法编译：' + e.message); }
+  });
+
+  var extra = document.getElementById('pushExtra').value.trim();
+  if (extra) {
+    try { JSON.parse(extra); }
+    catch (e) { errors.push('额外推送渠道不是合法 JSON'); }
+  }
+
+  if (!cfg.tasklist) warnings.push('没有有效任务（暂时没任务很正常，脚本会只对账号签到）');
+
+  return {
+    ok: errors.length === 0,
+    errors: errors.join('\n'),
+    warnings: warnings.join('\n')
+  };
+}
+
+function validateOnly() {
+  var v = validate();
+  if (v.ok) {
+    setStatus('outStatus', v.warnings ? '校验通过（有提醒，见下方）' : '校验通过', 'ok');
+    showHelp('outHelp', v.warnings || '');
+  } else {
+    setStatus('outStatus', '校验发现错误', 'err');
+    showHelp('outHelp', v.errors + (v.warnings ? '\n' + v.warnings : ''));
+  }
+}
+
+/* ============================================================
+   导入 / 清空
+   ============================================================ */
+function applyConfigToForm(cfg) {
+  state.cookies = [];
+  state.tasklist = [];
+  state.plugins = {};
+  state.magic_regex = {};
+
+  if (Array.isArray(cfg.cookie)) state.cookies = cfg.cookie.slice();
+  else if (typeof cfg.cookie === 'string' && cfg.cookie) state.cookies = [cfg.cookie];
+
+  if (Array.isArray(cfg.tasklist)) {
+    state.tasklist = cfg.tasklist.map(function (t) {
+      var o = JSON.parse(JSON.stringify(t || {}));
+      return o;
+    });
+  }
+  if (cfg.plugins && typeof cfg.plugins === 'object') state.plugins = cfg.plugins;
+  if (cfg.magic_regex && typeof cfg.magic_regex === 'object') {
+    // 与内置预设完全一致的条目不进表单（推送时自动带上）；自定义项（含同名覆盖）保留
+    Object.keys(cfg.magic_regex).forEach(function (k) {
+      var v = cfg.magic_regex[k] || {};
+      var p = PRESETS[k];
+      if (p && p.pattern === v.pattern && p.replace === v.replace) return;
+      state.magic_regex[k] = v;
+    });
+  }
+
+  // 推送配置回填
+  var push = cfg.push_config || {};
+  var sn = push['QUARK_SIGN_NOTIFY'];
+  document.getElementById('signNotify').value = (sn === false || sn === 'false') ? 'false'
+    : (sn === true || sn === 'true') ? 'true' : '';
+  var rest = {};
+  Object.keys(push).forEach(function (k) {
+    if (k !== 'QUARK_SIGN_NOTIFY') rest[k] = push[k];
+  });
+  document.getElementById('pushExtra').value = Object.keys(rest).length
+    ? JSON.stringify(rest, null, 2) : '';
+
+  snapshotBaseline();
+  renderAll();
+}
+
+function importJson() {
+  var raw = document.getElementById('importBox').value.trim();
+  if (!raw) { showHelp('importHelp', '请先粘贴配置内容'); return; }
+  try {
+    var cfg = JSON.parse(raw);
+    // 兼容旧版 quark_config.json：去掉已废弃字段
+    delete cfg.source;
+    delete cfg.crontab;
+    delete cfg.webui;
+    applyConfigToForm(cfg);
+    showHelp('importHelp', '');
+    setStatus('qlStatus', '已导入到表单', 'ok');
+  } catch (e) {
+    showHelp('importHelp', 'JSON 解析失败：' + e.message);
+  }
+}
+
+async function resetForm() {
+  if (!await uiConfirm('确定清空所有表单内容？')) return;
+  state.cookies = [];
+  state.tasklist = [];
+  state.plugins = {};
+  state.magic_regex = {};
+  baselineTasks = {};
+  baselinePlugins = {};
+  document.getElementById('importBox').value = '';
+  document.getElementById('pushExtra').value = '';
+  document.getElementById('signNotify').value = '';
+  showHelp('importHelp', '');
+  showHelp('outHelp', '');
+  renderAll();
+}
+
+function copyJson() {
+  var ta = document.getElementById('output');
+  ta.select();
+  ta.setSelectionRange(0, ta.value.length);
+  try {
+    document.execCommand('copy');
+    setStatus('outStatus', '已复制到剪贴板', 'ok');
+  } catch (e) {
+    setStatus('outStatus', '复制失败，请手动全选复制', 'err');
+  }
+}
+
+function downloadJson() {
+  var text = document.getElementById('output').value;
+  var blob = new Blob([text], { type: 'application/json' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'quark_config.json';
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+
+/* ============================================================
+   弹层
+   ============================================================ */
+function openModal(title, html) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = html || '';
+  document.getElementById('modalMask').classList.add('open');
+}
+function setModalBody(html) { document.getElementById('modalBody').innerHTML = html || ''; }
+function closeModal() { document.getElementById('modalMask').classList.remove('open'); }
+function maskClose(ev) { if (ev.target === document.getElementById('modalMask')) closeModal(); }
+/* 确认弹窗：uiConfirm(msg) → Promise<boolean>；uiAlert(msg) → Promise（仅一个"知道了"按钮）；uiPrompt(msg) → Promise<string|null>（带粘贴/输入框） */
+var cfmResolveFn = null;
+var cfmIsPrompt = false;
+function cfmResolve(v) {
+  var mask = document.getElementById('cfmMask');
+  mask.classList.remove('open');
+  mask.classList.remove('cfm-alert');
+  var out = v;
+  if (v === true && cfmIsPrompt) {
+    out = document.getElementById('cfmInput').value; // 确定按钮：返回输入内容
+  }
+  cfmIsPrompt = false;
+  document.getElementById('cfmInput').style.display = 'none';
+  var fn = cfmResolveFn;
+  cfmResolveFn = null;
+  if (fn) fn(out);
+}
+function cfmShow(msg, isAlert) {
+  cfmIsPrompt = false;
+  var mask = document.getElementById('cfmMask');
+  document.getElementById('cfmMsg').textContent = msg || '';
+  document.getElementById('cfmOk').textContent = isAlert ? '知道了' : '确定';
+  mask.classList.toggle('cfm-alert', !!isAlert);
+  mask.classList.add('open');
+  return new Promise(function (resolve) { cfmResolveFn = resolve; });
+}
+function uiAlert(msg) { return cfmShow(msg, true); }
+function uiConfirm(msg) { return cfmShow(msg, false); }
+function uiPrompt(msg, initial) {
+  cfmIsPrompt = true;
+  var mask = document.getElementById('cfmMask');
+  var inp = document.getElementById('cfmInput');
+  document.getElementById('cfmMsg').textContent = msg || '';
+  document.getElementById('cfmOk').textContent = '导入';
+  inp.style.display = 'block';
+  inp.value = initial || '';
+  mask.classList.remove('cfm-alert');
+  mask.classList.add('open');
+  setTimeout(function () { inp.focus(); }, 60);
+  return new Promise(function (resolve) { cfmResolveFn = resolve; });
+}
+function fmtSize(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  var u = ['KB', 'MB', 'GB'], i = -1;
+  do { n = n / 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return n.toFixed(1) + ' ' + u[i];
+}
+
+/* ============================================================
+   同步脚本：本地运行体目录 → 青龙脚本目录
+   ============================================================ */
+async function syncScripts() {
+  var c = qlCfg();
+  setStatus('qlStatus', '同步中…');
+  showHelp('qlHelp', '');
+  try {
+    var tk = await getToken();
+    var res = await fetch('/_qlfiles');
+    var files = await res.json();
+    if (!Array.isArray(files)) {
+      throw new Error((files && files.message) ? files.message : '读取本地运行体目录失败');
+    }
+    var added = 0, updated = 0, same = 0, skipped = 0, failed = 0;
+    var lines = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (f.binary) {
+        skipped++;
+        lines.push('跳过（二进制，请在青龙手动放置一次）：' + f.p);
+        continue;
+      }
+      var dir = f.p.indexOf('/') >= 0 ? c.path + '/' + f.p.slice(0, f.p.lastIndexOf('/')) : c.path;
+      var name = f.p.slice(f.p.lastIndexOf('/') + 1);
+      var fc = { path: dir, file: name };
+      // 读远端现有内容（文件不存在时 detail 返回空）
+      var remote = '';
+      try { remote = await fetchQlFile(fc, tk); } catch (e) { remote = ''; }
+      var rsha = await sha256Hex(remote);
+      if (remote && f.size > 0 && rsha === f.sha256) { same++; continue; }
+      // 读本地文件内容
+      var lres = await fetch('/_qlfile?p=' + encodeURIComponent(f.p));
+      if (!lres.ok) {
+        failed++;
+        lines.push('失败：读取本地 ' + f.p + '：' + (await lres.text()).slice(0, 120));
+        continue;
+      }
+      var local = await lres.text();
+      if (!remote) {
+        // 远端没有该文件 → 新建；报"已存在"则改为更新
+        try {
+          await postQlFile(fc, tk, local);
+          added++; lines.push('新增：' + f.p);
+        } catch (e) {
+          var m = String(e.message || e);
+          if (m.indexOf('存在') >= 0 || /exist/i.test(m)) {
+            try { await putQlFile(fc, tk, local, ''); updated++; lines.push('更新：' + f.p); }
+            catch (e2) { failed++; lines.push('失败：' + f.p + '（' + (e2.message || e2) + '）'); }
+          } else {
+            failed++; lines.push('失败：' + f.p + '（' + m + '）');
+          }
+        }
+      } else {
+        try { await putQlFile(fc, tk, local, remote); updated++; lines.push('更新：' + f.p); }
+        catch (e) { failed++; lines.push('失败：' + f.p + '（' + (e.message || e) + '）'); }
+      }
+    }
+    var msg = '同步完成：新增 ' + added + '，更新 ' + updated + '，一致 ' + same
+      + '，跳过二进制 ' + skipped + (failed ? '，失败 ' + failed : '')
+      + '；改动在下次任务运行时生效';
+    setStatus('qlStatus', msg, failed ? 'err' : 'ok');
+    if (lines.length) showHelp('qlHelp', lines.join('\n'));
+  } catch (e) {
+    setStatus('qlStatus', '同步失败', 'err');
+    showHelp('qlHelp', String(e.message || e));
+  }
+}
+
+/* ============================================================
+   运行日志：读取青龙任务最近一次运行日志
+   ============================================================ */
+async function showLog() {
+  var c = qlCfg();
+  if (!c.cron) { await uiAlert('请先在青龙连接区填写任务名称，才能找到要查日志的任务'); return; }
+  openModal('运行日志', '<div class="empty">读取中…</div>');
+  try {
+    var tk = await getToken();
+    var cl = await api('/crons?searchValue=' + encodeURIComponent(c.cron), { method: 'GET' }, tk);
+    var cronData = (cl && cl.data) || [];
+    if (cronData && !Array.isArray(cronData) && Array.isArray(cronData.data)) cronData = cronData.data;
+    var crons = (Array.isArray(cronData) ? cronData : []).filter(function (x) {
+      return (x.name || '').indexOf(c.cron) >= 0;
+    });
+    if (!crons.length) {
+      setModalBody('<div class="empty">未找到任务「' + esc(c.cron) + '」</div>');
+      return;
+    }
+    try {
+      var r = await api('/crons/' + crons[0].id + '/log', { method: 'GET' }, tk);
+      var text = '';
+      if (r && typeof r.data === 'string') text = r.data;
+      else if (r && r.data && typeof r.data.log === 'string') text = r.data.log;
+      setModalBody(text
+        ? '<pre class="logpre">' + esc(text) + '</pre>'
+        : '<div class="empty">暂无日志（任务可能还没运行过）</div>');
+    } catch (e) {
+      setModalBody('<div class="empty">当前青龙版本的 OpenAPI 不支持查日志：'
+        + esc(String(e.message || e)) + '<br>请打开青龙面板查看。</div>');
+    }
+  } catch (e) {
+    setModalBody('<div class="empty">读取失败：' + esc(String(e.message || e)) + '</div>');
+  }
+}
+
+/* ============================================================
+   单任务执行：独立配置 + 青龙专用手动任务（同脚本不同任务列表）
+   设计：tasklist 只留目标任务（剥离 runweek/enddate，手动执行不受排期
+   限制，与原版 WebUI 单任务行为一致），写入独立配置文件，由主任务命令
+   推导出专用命令触发；不碰主配置、不碰环境变量，无竞态/写回/残留。
+   ============================================================ */
+function singleCfgName(c) {
+  return 'single_' + (c.file || 'quark_config.json');
+}
+
+function singleCronName(c) {
+  return (c.cron || '夸克自动转存') + '-单任务';
+}
+
+/* 从主任务命令推导单任务命令：主命令含主配置文件名则替换之；否则把单任务
+   配置文件名作为 argv 追加（引擎第 1 参数即配置路径） */
+function deriveSingleCommand(command, c) {
+  var mainFile = c.file || 'quark_config.json';
+  var singleFile = singleCfgName(c);
+  var cmd = String(command || '').replace(/\s+/g, ' ').trim();
+  if (!cmd) return '';
+  if (cmd.indexOf(mainFile) >= 0) return cmd.split(mainFile).join(singleFile);
+  return cmd + ' ' + singleFile;
+}
+
+/* 构建单任务配置：完整配置（cookie/push_config/magic_regex 均随行）但
+   tasklist 只含目标任务，且剥离 runweek/enddate */
+function buildSingleConfig(i) {
+  var cfg = buildConfig(i);
+  var one = (cfg.tasklist || [])[0];
+  if (!one) return null;
+  delete one.runweek;
+  delete one.enddate;
+  return cfg;
+}
+
+/* 按名称搜索青龙任务（searchValue 匹配，返回数组） */
+async function findCronsByName(tk, name) {
+  var cl = await api('/crons?searchValue=' + encodeURIComponent(name), { method: 'GET' }, tk);
+  var cronData = (cl && cl.data) || [];
+  if (cronData && !Array.isArray(cronData) && Array.isArray(cronData.data)) cronData = cronData.data;
+  return (Array.isArray(cronData) ? cronData : []).filter(function (x) {
+    return (x.name || '').indexOf(name) >= 0;
+  });
+}
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+var runLogSeq = 0;
+async function runTask(i) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  if (!t.shareurl) { await uiAlert('请先填写分享链接'); return; }
+  var c = qlCfg();
+  if (!c.base || !c.cid || !c.cs) { await uiAlert('请先填写青龙连接信息（地址 / Client ID / Client Secret）'); return; }
+  if (!c.cron) { await uiAlert('请先在青龙连接区填写主任务名称（用于推导单任务命令）'); return; }
+  if (!(state.cookies || []).length) { await uiAlert('请先填写账号 Cookie，单任务执行需要真实凭据'); return; }
+  var go = await uiConfirm('把任务「' + (t.taskname || '未命名') + '」以独立配置推送到青龙并立即执行？\n\n'
+    + '· 真实转存：已存在的文件自动跳过，转存完按当前推送设置发通知\n'
+    + '· 跑在独立的 ' + singleCfgName(c) + ' 上，不修改主配置和定时任务\n'
+    + '· 手动执行不受运行星期/截止日期限制（与原版一致）');
+  if (!go) return;
+  openModal('单任务执行 · ' + (t.taskname || '未命名'), '<div class="empty" id="singleRunMark">准备中…</div>');
+  var seq = ++runLogSeq;
+  try {
+    setModalBody('<div class="empty" id="singleRunMark">① 构建并推送单任务配置…</div>');
+    var tk = await getToken();
+    var cfg = buildSingleConfig(i);
+    if (!cfg) throw new Error('任务信息不完整，无法构建单任务配置');
+    var singleC = Object.assign({}, c, { file: singleCfgName(c) });
+    var raw = '';
+    try { raw = await fetchQlFile(singleC, tk); } catch (e) { raw = ''; }
+    var content = JSON.stringify(cfg, null, 2);
+    if (raw.trim()) await putQlFile(singleC, tk, content, raw);
+    else await postQlFile(singleC, tk, content);
+
+    setModalBody('<div class="empty" id="singleRunMark">② 定位主任务「' + esc(c.cron) + '」的命令…</div>');
+    var mains = await findCronsByName(tk, c.cron);
+    if (!mains.length) throw new Error('未找到主任务「' + c.cron + '」，无法推导单任务命令');
+    var cmd = deriveSingleCommand(mains[0].command, c);
+    if (!cmd) throw new Error('主任务命令为空，无法推导单任务命令');
+    var schedule = mains[0].schedule || '0 0 * * *';
+
+    setModalBody('<div class="empty" id="singleRunMark">③ 准备单任务专用任务（建好即禁用，仅手动触发）…</div>');
+    var sName = singleCronName(c);
+    var singles = await findCronsByName(tk, sName);
+    var cronId = null;
+    if (singles.length) {
+      cronId = singles[0].id;
+      if ((singles[0].command || '') !== cmd || (singles[0].schedule || '') !== schedule) {
+        try {
+          await api('/crons', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: cronId, name: sName, command: cmd, schedule: schedule })
+          }, tk);
+        } catch (e) { /* 更新失败沿用现有命令继续 */ }
+      }
+    } else {
+      var created = null;
+      try {
+        created = await api('/crons', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: sName, command: cmd, schedule: schedule, status: 0 })
+        }, tk);
+      } catch (e) {
+        /* 旧版青龙不认 status 字段时去掉重试 */
+        created = await api('/crons', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: sName, command: cmd, schedule: schedule })
+        }, tk);
+      }
+      var obj = created && created.data;
+      cronId = (obj && obj.id != null) ? obj.id : null;
+      if (cronId == null) {
+        var again = await findCronsByName(tk, sName);
+        cronId = again.length ? again[0].id : null;
+      }
+      if (cronId == null) throw new Error('专用任务创建失败：拿不到任务 ID');
+      try {
+        await api('/crons/disable', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify([cronId])
+        }, tk);
+      } catch (e) {
+        throw new Error('专用任务已创建但禁用失败（请到青龙手动禁用「' + sName + '」避免定时重复执行）：' + String(e.message || e));
+      }
+    }
+
+    /* 触发前留底旧日志，用于识别新一轮日志 */
+    var baseline = '';
+    try {
+      var b = await api('/crons/' + cronId + '/log', { method: 'GET' }, tk);
+      if (b && typeof b.data === 'string') baseline = b.data;
+      else if (b && b.data && typeof b.data.log === 'string') baseline = b.data.log;
+    } catch (e) { baseline = ''; }
+
+    setModalBody('<div class="empty" id="singleRunMark">④ 已触发，等待任务启动…</div>');
+    await api('/crons/run', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([cronId])
+    }, tk);
+
+    var log = '';
+    var started = !baseline;
+    var deadline = Date.now() + 150000;
+    while (Date.now() < deadline) {
+      await sleep(2500);
+      if (seq !== runLogSeq || !document.getElementById('singleRunMark')) return;
+      var text = '';
+      try {
+        var r = await api('/crons/' + cronId + '/log', { method: 'GET' }, tk);
+        if (r && typeof r.data === 'string') text = r.data;
+        else if (r && r.data && typeof r.data.log === 'string') text = r.data.log;
+      } catch (e) { text = ''; }
+      if (!text) continue;
+      if (!started) {
+        if (text === baseline) continue; /* 还是上一轮旧日志 */
+        started = true;
+      }
+      log = text;
+      var done = text.indexOf('程序结束') >= 0;
+      setModalBody('<div class="empty" id="singleRunMark">'
+        + (done ? '执行完成，日志：' : '任务运行中，实时日志：') + '</div>'
+        + '<pre class="logpre">' + esc(text) + '</pre>');
+      if (done) return;
+    }
+    setModalBody('<div class="empty" id="singleRunMark">超过等待时限（大目录转存可能较慢），稍后可到青龙面板查看「' + esc(sName) + '」的日志</div>'
+      + (log ? '<pre class="logpre">' + esc(log) + '</pre>' : ''));
+  } catch (e) {
+    setModalBody('<div class="empty" id="singleRunMark">执行失败：' + esc(String(e.message || e)) + '</div>');
+  }
+}
+
+/* ============================================================
+   任务预览：真实分享文件列表 + 正则命中/改名结果
+   ============================================================ */
+async function previewTask(i) {
+  await pvFetch(i, '');
+}
+
+async function pvFetch(i, fid) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  if (!t.shareurl) { await uiAlert('请先填写分享链接'); return; }
+  var cks = (state.cookies || []).map(function (s) { return String(s || '').trim(); }).filter(Boolean);
+  var ck = '';
+  for (var j = 0; j < cks.length; j++) {
+    if (cks[j].indexOf('__uid') >= 0) { ck = cks[j]; break; }
+  }
+  if (!ck) ck = cks[0] || '';
+  if (!ck) { await uiAlert('请先填写账号 Cookie（第一个含 __uid 的账号执行转存）'); return; }
+  if (fid) setModalBody('<div class="empty">正在进入目录…</div>');
+  else openModal('任务预览 · ' + (t.taskname || '未命名'), '<div class="empty">正在请求夸克分享内容…</div>');
+  try {
+    var mrOut = {};
+    Object.keys(PRESETS).forEach(function (k) { mrOut[k] = PRESETS[k]; });
+    Object.keys(state.magic_regex || {}).forEach(function (k) { mrOut[k] = state.magic_regex[k]; });
+    var body = {
+      shareurl: t.shareurl,
+      cookie: ck,
+      task: t,
+      magic_regex: mrOut
+    };
+    if (fid) body.fid = fid;
+    var res = await fetch('/quark/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    var r = await res.json();
+    if (!r.ok) {
+      setModalBody('<div class="empty">' + esc(r.message || '预览失败') + '</div>');
+      return;
+    }
+    renderPreview(r, i);
+  } catch (e) {
+    setModalBody('<div class="empty">预览失败：' + esc(String(e.message || e)) + '</div>');
+  }
+}
+
+function pvNavEl(el, i) { pvFetch(i, el.getAttribute('data-fid') || ''); }
+
+function renderPreview(r, i) {
+  var list = r.list || [];
+  var skip = list.filter(function (f) { return f.match && f.exists; }).length;
+  var miss = list.filter(function (f) { return !f.match; }).length;
+  var h = '';
+  /* 匹配规则说明（对齐原版：任务表达式 + 魔法正则展开式） */
+  var rule = r.rule || {};
+  if (rule.pattern !== undefined || rule.replace !== undefined) {
+    h += '<div class="pv-rule">'
+      + '<div><span class="pv-k">匹配表达式</span>'
+      + '<span class="pv-badge">' + esc(rule.pattern || '（空 · 转存全部）') + '</span>'
+      + (rule.magic && rule.expanded_pattern ? '<span class="pv-badge magic" title="魔法正则展开后的真实表达式">展开 ' + esc(rule.expanded_pattern) + '</span>' : '')
+      + '</div>'
+      + '<div><span class="pv-k">替换表达式</span>';
+    if (rule.replace) {
+      h += '<span class="pv-badge">' + esc(rule.replace) + '</span>';
+    } else if (rule.magic && rule.expanded_replace) {
+      h += '<span class="pv-badge magic" title="魔法正则的替换表达式">' + esc(rule.expanded_replace) + '</span>';
+    } else {
+      h += '<span class="pv-badge">（空 · 不改名）</span>';
+    }
+    h += '</div></div>';
+  }
+  /* 服务端警告条（如：预设未随配置下发） */
+  (r.warnings || []).forEach(function (w) {
+    h += '<div class="pv-warn">' + esc(w) + '</div>';
+  });
+  /* 面包屑导航（服务端权威数据：paths = 分享根 → 当前目录） */
+  var paths = r.paths || [];
+  var lastIdx = paths.length - 1;
+  h += '<nav class="pv-crumb"><span class="pv-home" data-fid="0" onclick="pvNavEl(this, ' + i + ')">分享根目录</span>';
+  paths.forEach(function (seg, k) {
+    h += '<span class="pv-sep">/</span>';
+    if (k === lastIdx) {
+      h += '<span class="pv-cur">' + esc(seg.name) + '</span>';
+    } else {
+      h += '<a href="javascript:;" data-fid="' + esc(seg.fid) + '" onclick="pvNavEl(this, ' + i + ')">' + esc(seg.name) + '</a>';
+    }
+  });
+  h += '</nav>';
+  if (r.fid && r.link_fid && r.fid !== r.link_fid) {
+    h += '<div class="mb-hint" style="margin:0 0 10px">当前浏览的目录与分享链接指向的目录不同：这里仅查看正则在此目录的效果；任务实际在链接指向的目录层级匹配。</div>';
+  }
+  /* 统计徽章 */
+  h += '<div class="pv-stats">'
+    + '<span class="pv-chip mut">共 ' + r.total + ' 项</span>'
+    + '<span class="pv-chip ok">命中转存 ' + r.matched + '</span>'
+    + (skip ? '<span class="pv-chip warn">重名跳过 ' + skip + '</span>' : '')
+    + (miss ? '<span class="pv-chip mut">不转存 ' + miss + '</span>' : '')
+    + '</div>';
+  h += '<div class="pv-dir">'
+    + '<span class="pv-lbl">保存目录</span><span class="pv-pathv">' + esc(r.savepath) + '</span>'
+    + '<div class="pv-sub">目录内已有 ' + r.dir_count + ' 个条目 · 转存时跳过同名文件</div>'
+    + '</div>';
+  h += '<table class="ptable"><thead><tr>'
+    + '<th style="width:38%">分享文件</th><th style="width:11%">大小</th><th>转存结果</th>'
+    + '</tr></thead><tbody>';
+  list.forEach(function (f) {
+    var size = f.dir ? '目录' : fmtSize(f.size);
+    var nameCell = f.dir
+      ? (f.fid
+        ? '<span class="pv-folder" data-fid="' + esc(f.fid) + '" onclick="pvNavEl(this, ' + i + ')" title="点击进入该目录查看正则效果">📁 ' + esc(f.name) + '</span>'
+        : '<span title="目录">📁 ' + esc(f.name) + '</span>')
+      : esc(f.name);
+    var res;
+    if (!f.match) {
+      res = '<span class="pv-res no">不转存</span>';
+    } else if (f.dir) {
+      res = '<span class="pv-res dir">目录</span><span class="dim">目录本身不改名</span>';
+    } else if (f.exists) {
+      res = '<span class="pv-res skip">跳过</span><span class="dim">已有同名：' + esc(f.exists) + '</span>';
+    } else {
+      res = '<span class="pv-res ok">转存</span><span class="pv-name">' + esc(f.re_name || f.name) + '</span>';
+    }
+    h += '<tr' + (f.match ? '' : ' class="dim"') + '>'
+      + '<td class="pv-name">' + nameCell + '</td>'
+      + '<td>' + size + '</td>'
+      + '<td>' + res + '</td></tr>';
+  });
+  h += '</tbody></table>';
+  h += '<div class="mb-hint" style="margin-top:10px">命中才会转存；改名按“正则匹配 → 正则替换”执行；“跳过”为保存目录已有同名文件；{I} 序号占位需运行时生成，预览中显示为占位符。</div>';
+  setModalBody(h);
+}
+
+/* ============================================================
+   初始化
+   ============================================================ */
+function renderAll() {
+  renderCookies();
+  renderTasks();
+  renderMagicRegex();
+  renderPlugins();
+  syncOutput();
+}
+
+(function init() {
+  // 青龙参数
+  var boot = window.__QAS_CFG || null;
+  if (boot) {
+    loadQlCfg(boot);
+    maybeAutoPull();
+  } else {
+    fetch('/_cfg').then(function (r) { return r.json(); })
+      .then(function (c) { loadQlCfg(c); maybeAutoPull(); }).catch(function () {});
+  }
+  // 用户手动动过表单后，自动读取不再覆盖其输入
+  ['input', 'change'].forEach(function (ev) {
+    document.addEventListener(ev, function () { formTouched = true; }, false);
+  });
+  ['qlBase', 'qlCid', 'qlCs', 'qlPath', 'qlFile', 'qlCron'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('input', saveQlCfg);
+  });
+  document.getElementById('qlRestart').addEventListener('change', saveQlCfg);
+
+  // 输出随表单变化
+  document.getElementById('signNotify').addEventListener('change', syncOutput);
+  document.getElementById('pushExtra').addEventListener('input', syncOutput);
+
+  renderAll();
+
+  // 关闭页面时通知中继退出
+  window.addEventListener('pagehide', function () {
+    try { navigator.sendBeacon('/_bye', ''); } catch (e) {}
+  });
+  // 心跳，防止后台标签页被节流导致误判
+  setInterval(function () {
+    fetch('/_ping').catch(function () {});
+  }, 20000);
+})();
+</script>
+</body>
+</html>

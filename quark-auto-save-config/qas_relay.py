@@ -1,0 +1,673 @@
+# !/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""夸克自动转存 · 配置工具本地中继
+
+职责：
+  1. 提供 qas_config_builder.html
+  2. 把页面的 /ql/* 请求转发到青龙 {base}/open/*（同源，避免跨域）
+  3. 读写同目录 qas_push.json（青龙地址与凭据，跟着文件夹走）
+  4. 同步本地运行体目录（../quark-auto-save-ql）到青龙：GET /_qlfiles、GET /_qlfile
+  5. 正则预览：POST /quark/preview（服务端调夸克接口 + 跑正则，绕过跨域）
+  6. 关闭页面后自动退出
+
+仅用标准库，不依赖 requests。
+"""
+import os
+import re
+import json
+import time
+import hashlib
+import datetime
+import threading
+import webbrowser
+import urllib.parse
+import urllib.request
+import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = os.path.join(HERE, "qas_config_builder.html")
+CFG_FILE = os.path.join(HERE, "qas_push.json")
+
+HOST = "127.0.0.1"
+START_PORT = 8793
+MAX_TRIES = 20
+IDLE_EXIT_MS = 180000  # 心跳断多久算浏览器已关（后台标签页 setInterval 会被节流到 1 分钟）
+BYE_EXIT_MS = 6000  # 收到 pagehide 后等这么久；期间有新请求（如刷新页面）则取消
+PROXY_TIMEOUT = 15
+PREVIEW_TIMEOUT = 30  # 夸克接口（分享列表可能分页多次）
+
+# 运行体目录（中继的兄弟目录），脚本同步功能的文件来源
+QL_DIR = os.path.normpath(os.path.join(HERE, "..", "quark-auto-save-ql"))
+BINARY_EXTS = {".so", ".pyc"}  # 这些文件走文本接口会损坏，同步时跳过
+SKIP_DIRS = {"__pycache__", ".git"}
+
+QUARK_PC = "https://drive-pc.quark.cn"
+QUARK_APP = "https://drive-m.quark.cn"
+QUARK_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) quark-cloud-drive/3.14.2 Chrome/112.0.5615.165 "
+    "Electron/24.1.3.8 Safari/537.36 Channel/pckk_other_ch"
+)
+
+DEFAULT_CFG = {
+    # 注意：只填域名和端口，不要带 /crontab 等前端路径，API 在根路径 /open/*
+    # 凭据不写在代码里，请在页面"青龙连接"中填写，保存后会存入同目录 qas_push.json
+    "base": "",
+    "cid": "",
+    "cs": "",
+    "path": "quark-auto-save-ql",
+    "file": "quark_config.json",
+    "cron": "",
+    "restart": True,
+}
+
+last_seen = time.time()
+bye_at = 0.0
+closing = False
+httpd = None
+
+
+def read_cfg():
+    cfg = dict(DEFAULT_CFG)
+    try:
+        with open(CFG_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            cfg.update(data)
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    return cfg
+
+
+def write_cfg(data):
+    merged = dict(DEFAULT_CFG)
+    if isinstance(data, dict):
+        merged.update(data)
+    with open(CFG_FILE, "w", encoding="utf-8") as f:
+        json.dump(merged, f, ensure_ascii=False, indent=2)
+    return merged
+
+
+# ============================================================
+# 脚本同步：列出本地运行体文件
+# ============================================================
+def ql_local_files():
+    out = []
+    for root, dirs, names in os.walk(QL_DIR):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for n in names:
+            full = os.path.join(root, n)
+            rel = os.path.relpath(full, QL_DIR).replace("\\", "/")
+            ext = os.path.splitext(n)[1].lower()
+            binary = ext in BINARY_EXTS
+            sha = ""
+            if not binary:
+                with open(full, "rb") as f:
+                    sha = hashlib.sha256(f.read()).hexdigest()
+            out.append({
+                "p": rel,
+                "size": os.path.getsize(full),
+                "sha256": sha,
+                "binary": binary,
+            })
+    out.sort(key=lambda x: x["p"])
+    return out
+
+
+def ql_file_abs(rel):
+    """把相对路径（/ 分隔）解析成运行体目录内的绝对路径；非法返回 None"""
+    parts = rel.replace("\\", "/").split("/")
+    if not rel or ".." in parts:
+        return None
+    full = os.path.normpath(os.path.join(QL_DIR, *parts))
+    try:
+        if os.path.commonpath([full, QL_DIR]) != QL_DIR:
+            return None
+    except ValueError:
+        return None
+    return full if os.path.isfile(full) else None
+
+
+# ============================================================
+# 正则预览：夸克接口调用（移植自上游 quark_auto_save.py 的 Quark 类）
+# ============================================================
+def quark_mparam(cookie):
+    kps = re.search(r"(?<!\w)kps=([a-zA-Z0-9%+/=]+)[;&]?", cookie)
+    sign = re.search(r"(?<!\w)sign=([a-zA-Z0-9%+/=]+)[;&]?", cookie)
+    vcode = re.search(r"(?<!\w)vcode=([a-zA-Z0-9%+/=]+)[;&]?", cookie)
+    if kps and sign and vcode:
+        return {
+            "kps": kps.group(1).replace("%25", "%"),
+            "sign": sign.group(1).replace("%25", "%"),
+            "vcode": vcode.group(1).replace("%25", "%"),
+        }
+    return None
+
+
+def quark_request(cookie, method, url, params=None, data=None):
+    params = dict(params or {})
+    headers = {
+        "cookie": cookie,
+        "content-type": "application/json",
+        "user-agent": QUARK_UA,
+    }
+    mparam = quark_mparam(cookie)
+    # 移动端签名参数（与上游 _send_request 同逻辑）
+    if mparam and "share" in url and QUARK_PC in url:
+        url = url.replace(QUARK_PC, QUARK_APP)
+        params.update({
+            "device_model": "M2011K2C", "entry": "default_clouddrive",
+            "_t_group": "0%3A_s_vp%3A1", "dmn": "Mi%2B11", "fr": "android",
+            "pf": "3300", "bi": "35937", "ve": "7.4.5.680", "ss": "411x875",
+            "mi": "M2011K2C", "nt": "5", "nw": "0", "kt": "4", "pr": "ucpro",
+            "sv": "release", "dt": "phone", "data_from": "ucapi",
+            "kps": mparam["kps"], "sign": mparam["sign"], "vcode": mparam["vcode"],
+            "app": "clouddrive", "kkkk": "1",
+        })
+        del headers["cookie"]
+    if params:
+        url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
+    body = json.dumps(data).encode("utf-8") if data is not None else None
+    req = urllib.request.Request(url, data=body, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=PREVIEW_TIMEOUT) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def quark_extract_url(url):
+    """从分享链接提取 pwd_id / passcode / pdir_fid（移植自上游 extract_url）"""
+    m = re.search(r"/s/(\w+)", url)
+    pwd_id = m.group(1) if m else None
+    m = re.search(r"pwd=(\w+)", url)
+    passcode = m.group(1) if m else ""
+    paths = re.findall(r"/(\w{32})-?([^/]+)?", url)
+    pdir_fid = paths[-1][0] if paths else "0"
+    return pwd_id, passcode, pdir_fid
+
+
+def quark_share_detail(cookie, pwd_id, stoken, pdir_fid, fetch_full=False):
+    """分享文件列表（分页拉全）；fetch_full=True 时同时返回 full_path（分享根→该目录的层级）"""
+    list_merge = []
+    full_path = None
+    page = 1
+    while True:
+        resp = quark_request(cookie, "GET", QUARK_PC + "/1/clouddrive/share/sharepage/detail", params={
+            "pr": "ucpro", "fr": "pc", "pwd_id": pwd_id, "stoken": stoken,
+            "pdir_fid": pdir_fid, "force": "0", "_page": page, "_size": "50",
+            "_fetch_banner": "0", "_fetch_share": "0", "_fetch_total": "1",
+            "_sort": "file_type:asc,updated_at:desc", "ver": "2",
+            "fetch_share_full_path": "1" if fetch_full else "0",
+        })
+        if resp.get("code") != 0:
+            return resp
+        data = resp.get("data") or {}
+        if full_path is None:
+            full_path = data.get("full_path")
+        chunk = data.get("list") or []
+        if not chunk:
+            break
+        list_merge += chunk
+        page += 1
+        if len(list_merge) >= int((resp.get("metadata") or {}).get("_total") or 0):
+            break
+    out = {"code": 0, "data": {"list": list_merge}}
+    if full_path is not None:
+        out["data"]["full_path"] = full_path
+    return out
+
+
+def quark_ls_dir(cookie, pdir_fid):
+    """网盘目录文件列表（分页拉全），用于判断重名"""
+    list_merge = []
+    page = 1
+    while True:
+        resp = quark_request(cookie, "GET", QUARK_PC + "/1/clouddrive/file/sort", params={
+            "pr": "ucpro", "fr": "pc", "uc_param_str": "", "pdir_fid": pdir_fid,
+            "_page": page, "_size": "50", "_fetch_total": "1", "_fetch_sub_dirs": "0",
+            "_sort": "file_type:asc,updated_at:desc", "fetch_all_file": "1",
+            "fetch_risk_file_name": "1",
+        })
+        if resp.get("code") != 0:
+            return resp
+        chunk = (resp.get("data") or {}).get("list") or []
+        if not chunk:
+            break
+        list_merge += chunk
+        page += 1
+        if len(list_merge) >= int((resp.get("metadata") or {}).get("_total") or 0):
+            break
+    return {"code": 0, "data": {"list": list_merge}}
+
+
+# ============================================================
+# 正则预览：魔法正则（移植自上游 MagicRename，{I} 序号需运行时排序，预览留占位）
+# ============================================================
+DEFAULT_MAGIC_VARIABLE = {
+    "{TASKNAME}": "",
+    "{I}": 1,
+    "{EXT}": [r"(?<=\.)\w+$"],
+    "{CHINESE}": [r"[\u4e00-\u9fa5]{2,}"],
+    "{DATE}": [
+        r"(18|19|20)?\d{2}[\.\-/年]\d{1,2}[\.\-/月]\d{1,2}",
+        r"(?<!\d)[12]\d{3}[01]?\d[0123]?\d",
+        r"(?<!\d)[01]?\d[\.\-/月][0123]?\d",
+    ],
+    "{YEAR}": [r"(?<!\d)(18|19|20)\d{2}(?!\d)"],
+    "{S}": [r"(?<=[Ss])\d{1,2}(?=[EeXx])", r"(?<=[Ss])\d{1,2}"],
+    "{SXX}": [r"[Ss]\d{1,2}(?=[EeXx])", r"[Ss]\d{1,2}"],
+    "{E}": [
+        r"(?<=[Ss]\d\d[Ee])\d{1,3}",
+        r"(?<=[Ee])\d{1,3}",
+        r"(?<=[Ee][Pp])\d{1,3}",
+        r"(?<=第)\d{1,3}(?=[集期话部篇])",
+        r"(?<!\d)\d{1,3}(?=[集期话部篇])",
+        r"(?!.*19)(?!.*20)(?<=[\._])\d{1,3}(?=[\._])",
+        r"^\d{1,3}(?=\.\w+)",
+        r"(?<!\d)\d{1,3}(?!\d)(?!$)",
+    ],
+    "{PART}": [
+        r"(?<=[集期话部篇第])[上中下一二三四五六七八九十]",
+        r"[上中下一二三四五六七八九十]",
+    ],
+    "{VER}": [r"[\u4e00-\u9fa5]+版"],
+}
+
+
+def magic_regex_conv(magic_regex, pattern, replace):
+    if pattern in magic_regex:
+        item = magic_regex[pattern] or {}
+        pattern = item.get("pattern", pattern)
+        if replace == "":
+            replace = item.get("replace", "")
+    return pattern, replace
+
+
+def magic_sub(magic_variable, pattern, replace, file_name):
+    """魔法正则、变量替换（移植自上游 MagicRename.sub）"""
+    if not replace:
+        return file_name
+    for key, p_list in magic_variable.items():
+        if key not in replace:
+            continue
+        match = None
+        if isinstance(p_list, list) and p_list:
+            for p in p_list:
+                match = re.search(p, file_name)
+                if match:
+                    value = match.group()
+                    if key == "{DATE}":
+                        value = "".join(ch for ch in value if ch.isdigit())
+                        value = str(datetime.datetime.now().year)[: max(0, 8 - len(value))] + value
+                    replace = replace.replace(key, value)
+                    break
+        if key == "{TASKNAME}":
+            replace = replace.replace(key, magic_variable.get("{TASKNAME}", ""))
+        elif key == "{SXX}" and not match:
+            replace = replace.replace(key, "S01")
+        elif key == "{I}":
+            continue
+        else:
+            replace = replace.replace(key, "")
+    if pattern and replace:
+        file_name = re.sub(pattern, replace, file_name)
+    else:
+        file_name = replace
+    return file_name
+
+
+def magic_is_exists(filename, filename_list, ignore_ext=False):
+    """判断改名后是否与目录已有文件重名（移植自上游 MagicRename.is_exists）"""
+    if ignore_ext:
+        filename = os.path.splitext(filename)[0]
+        filename_list = [os.path.splitext(f)[0] for f in filename_list]
+    m = re.search(r"\{I+\}", filename)
+    if m:
+        pattern = re.escape(filename).replace(re.escape(m.group()), r"\d" * m.group().count("I"))
+        for fn in filename_list:
+            if re.match(pattern, fn):
+                return fn
+        return None
+    return filename if filename in filename_list else None
+
+
+def quark_preview(cookie, shareurl, task, magic_regex, fid=""):
+    """正则预览主流程：取分享列表 → 跑正则 → 对照保存目录已有文件；fid 指定浏览目录（空=分享链接指向的目录，"0"=分享根）"""
+    pwd_id, passcode, pdir_fid = quark_extract_url(shareurl)
+    if not pwd_id:
+        return {"ok": False, "message": "分享链接里提取不到 pwd_id，请检查链接格式"}
+    if not cookie:
+        return {"ok": False, "message": "账号 cookie 为空，无法访问夸克接口"}
+
+    st = quark_request(cookie, "POST", QUARK_PC + "/1/clouddrive/share/sharepage/token",
+                       params={"pr": "ucpro", "fr": "pc"},
+                       data={"pwd_id": pwd_id, "passcode": passcode})
+    if st.get("status") != 200:
+        return {"ok": False, "message": st.get("message") or "获取分享失败（分享可能已失效）"}
+    stoken = (st.get("data") or {}).get("stoken", "")
+
+    link_fid = pdir_fid                        # 分享链接指向的目录
+    cur_fid = (fid or "").strip() or link_fid  # 当前浏览目录
+    detail = quark_share_detail(cookie, pwd_id, stoken, cur_fid, fetch_full=True)
+    if detail.get("code") != 0:
+        return {"ok": False, "message": detail.get("message") or "获取分享内容失败"}
+    share_list = (detail.get("data") or {}).get("list") or []
+    # 面包屑：服务端 full_path（分享根→当前目录）；拿不到时回退用链接里的路径段
+    full_path = (detail.get("data") or {}).get("full_path")
+    if full_path is None:
+        full_path = [{"fid": s[0], "name": s[1] or ""} for s in re.findall(r"/(\w{32})-?([^/]+)?", shareurl)]
+    paths = [{"fid": (p.get("fid") or ""), "name": (p.get("file_name") or p.get("name") or "")}
+             for p in (full_path or [])]
+
+    # 保存目录已有文件名（目录不存在则视为空）
+    savepath = (task.get("savepath") or "").strip()
+    savepath = re.sub(r"/{2,}", "/", "/" + savepath) if savepath else "/"
+    dir_names = []
+    try:
+        fids = quark_request(cookie, "POST", QUARK_PC + "/1/clouddrive/file/info/path_list",
+                             params={"pr": "ucpro", "fr": "pc"},
+                             data={"file_path": [savepath], "namespace": "0"})
+        if fids.get("code") == 0 and fids.get("data"):
+            save_dir_fid = fids["data"][0].get("fid")
+            if save_dir_fid:
+                dresp = quark_ls_dir(cookie, save_dir_fid)
+                if dresp.get("code") == 0:
+                    dir_names = [f.get("file_name", "") for f in (dresp.get("data") or {}).get("list") or []]
+    except Exception:
+        pass  # 保存目录读不到不影响主预览
+
+    try:
+        pattern, replace = magic_regex_conv(magic_regex, task.get("pattern", ""), task.get("replace", ""))
+        if pattern:
+            re.compile(pattern)
+        if task.get("update_subdir"):
+            re.compile(task["update_subdir"])
+    except re.error as e:
+        return {"ok": False, "message": "正则无法编译：" + str(e)}
+
+    magic_variable = dict(DEFAULT_MAGIC_VARIABLE)
+    magic_variable["{TASKNAME}"] = task.get("taskname", "")
+
+    out = []
+    matched = 0
+    for f in share_list:
+        name = f.get("file_name", "")
+        isdir = bool(f.get("dir"))
+        try:
+            if isdir and task.get("update_subdir"):
+                hit = bool(re.search(task["update_subdir"], name))
+            else:
+                hit = bool(pattern) and bool(re.search(pattern, name))
+        except re.error as e:
+            return {"ok": False, "message": "正则无法编译：" + str(e)}
+        item = {"name": name, "dir": isdir, "size": f.get("size", 0), "match": hit, "fid": f.get("fid", "")}
+        if hit:
+            matched += 1
+            re_name = name if isdir else magic_sub(magic_variable, pattern, replace, name)
+            item["re_name"] = re_name
+            exists = magic_is_exists(re_name, dir_names,
+                                     bool(task.get("ignore_extension")) and not isdir)
+            if exists:
+                item["exists"] = exists
+        out.append(item)
+
+    rule = {
+        "pattern": task.get("pattern", "") or "",
+        "replace": task.get("replace", "") or "",
+        "expanded_pattern": pattern or "",
+        "expanded_replace": replace or "",
+        "magic": (task.get("pattern") or "") in (magic_regex or {}),
+    }
+
+    # 预设缺失警告：$ 开头的表达式没有 magic_regex 定义 → 引擎按普通正则处理（2026-12-25 事故）
+    warnings = []
+    pat_name = task.get("pattern") or ""
+    if pat_name.startswith("$") and pat_name not in (magic_regex or {}):
+        warnings.append("匹配表达式 %s 未在配置 magic_regex 中定义，引擎会把它当普通正则处理（通常匹配不到任何文件）；重新推送一次配置即可补齐内置预设" % pat_name)
+
+    return {"ok": True, "list": out, "total": len(out), "matched": matched,
+            "savepath": savepath, "dir_count": len(dir_names), "rule": rule,
+            "fid": cur_fid, "link_fid": link_fid, "paths": paths, "warnings": warnings}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "QASRelay/1.0"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    # ---------- 基础输出 ----------
+    def _send_bytes(self, code, body, ctype):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, code, obj):
+        self._send_bytes(
+            code,
+            json.dumps(obj, ensure_ascii=False).encode("utf-8"),
+            "application/json; charset=utf-8",
+        )
+
+    def _send_text(self, code, text):
+        self._send_bytes(code, text.encode("utf-8"), "text/plain; charset=utf-8")
+
+    def _read_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(length) if length else b""
+
+    # ---------- 路由 ----------
+    def _route(self, method):
+        global last_seen, bye_at
+        last_seen = time.time()
+        u = urllib.parse.urlparse(self.path)
+        path = u.path
+
+        # 除 _bye 外任何请求都视为页面还活着（刷新页面时 pagehide 会先发 _bye）
+        if path != "/_bye":
+            bye_at = 0.0
+
+        if path == "/_alive":
+            return self._send_text(200, "qasrelay")
+        if path == "/_ping":
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path == "/_bye":
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            bye_at = time.time()
+            return
+        if path == "/_cfg":
+            if method == "GET":
+                return self._send_json(200, read_cfg())
+            try:
+                data = json.loads(self._read_body().decode("utf-8") or "{}")
+                write_cfg(data)
+                return self._send_json(200, {"ok": True})
+            except Exception as e:
+                return self._send_json(400, {"ok": False, "message": str(e)})
+        if path == "/_qlfiles":
+            if not os.path.isdir(QL_DIR):
+                return self._send_json(500, {"ok": False, "message": "找不到运行体目录：" + QL_DIR})
+            return self._send_json(200, ql_local_files())
+        if path == "/_qlfile":
+            p = (urllib.parse.parse_qs(u.query).get("p") or [""])[0]
+            full = ql_file_abs(p)
+            if not full:
+                return self._send_text(404, "文件不存在或路径非法：" + p)
+            if os.path.splitext(full)[1].lower() in BINARY_EXTS:
+                return self._send_text(415, "二进制文件不支持网页读取：" + p)
+            try:
+                with open(full, "r", encoding="utf-8") as f:
+                    body = f.read().encode("utf-8")
+            except (UnicodeDecodeError, OSError) as e:
+                return self._send_text(500, "读取失败：" + str(e))
+            return self._send_bytes(200, body, "text/plain; charset=utf-8")
+        if path == "/quark/preview":
+            try:
+                body = json.loads(self._read_body().decode("utf-8") or "{}")
+            except Exception as e:
+                return self._send_json(400, {"ok": False, "message": "请求体不是合法 JSON：" + str(e)})
+            if not isinstance(body, dict):
+                body = {}
+            try:
+                result = quark_preview(
+                    (body.get("cookie") or "").strip(),
+                    (body.get("shareurl") or "").strip(),
+                    body.get("task") if isinstance(body.get("task"), dict) else {},
+                    body.get("magic_regex") if isinstance(body.get("magic_regex"), dict) else {},
+                    (body.get("fid") or "").strip(),
+                )
+            except urllib.error.HTTPError as e:
+                detail = ""
+                try:
+                    detail = e.read().decode("utf-8", "replace")[:300]
+                except Exception:
+                    pass
+                return self._send_json(502, {"ok": False, "message":
+                    "夸克接口返回 HTTP %d：%s" % (e.code, detail or e.reason)})
+            except Exception as e:
+                return self._send_json(502, {"ok": False, "message": "请求夸克接口失败：" + str(e)})
+            return self._send_json(200, result)
+        if path in ("/", "/index.html"):
+            try:
+                with open(PAGE, "rb") as f:
+                    body = f.read()
+            except OSError as e:
+                return self._send_text(500, "读不到 qas_config_builder.html：" + str(e))
+            return self._send_bytes(200, body, "text/html; charset=utf-8")
+        if path.startswith("/ql/"):
+            return self._proxy(method, u)
+
+        return self._send_text(404, "not found")
+
+    def _proxy(self, method, u):
+        base = (self.headers.get("X-QL-Base") or "").strip().rstrip("/")
+        if not base:
+            return self._send_json(400, {"code": 400, "message": "缺少 X-QL-Base 请求头"})
+
+        target = base + "/open" + u.path[len("/ql"):]
+        if u.query:
+            target += "?" + u.query
+
+        headers = {"accept": "application/json"}
+        ctype = self.headers.get("Content-Type")
+        if ctype:
+            headers["content-type"] = ctype
+        auth = self.headers.get("Authorization")
+        if auth:
+            headers["authorization"] = auth
+
+        data = None
+        if method not in ("GET", "HEAD"):
+            raw = self._read_body()
+            data = raw or None
+
+        req = urllib.request.Request(target, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=PROXY_TIMEOUT) as r:
+                body = r.read()
+                self._send_bytes(
+                    r.status,
+                    body,
+                    r.headers.get("Content-Type") or "application/json; charset=utf-8",
+                )
+        except urllib.error.HTTPError as e:
+            body = e.read()
+            self._send_bytes(
+                e.code,
+                body,
+                e.headers.get("Content-Type") or "application/json; charset=utf-8",
+            )
+        except Exception as e:
+            self._send_json(502, {"code": 502, "message": "转发到青龙失败：" + str(e)})
+
+    def do_GET(self):
+        self._route("GET")
+
+    def do_POST(self):
+        self._route("POST")
+
+    def do_PUT(self):
+        self._route("PUT")
+
+    def do_DELETE(self):
+        self._route("DELETE")
+
+
+def schedule_exit(delay):
+    global closing
+    if closing:
+        return
+    closing = True
+
+    def _stop():
+        if delay:
+            time.sleep(delay)
+        if httpd:
+            threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    threading.Thread(target=_stop, daemon=True).start()
+
+
+def idle_watch():
+    global bye_at
+    while True:
+        time.sleep(1)
+        if closing:
+            return
+        now = time.time()
+        # 收到 pagehide 且期间没有新请求 → 页面确实关了
+        if bye_at and (now - bye_at) * 1000 > BYE_EXIT_MS:
+            schedule_exit(0)
+            return
+        # 长时间无任何请求 → 兜底退出
+        if (now - last_seen) * 1000 > IDLE_EXIT_MS:
+            schedule_exit(0)
+            return
+
+
+def main():
+    global httpd
+    if not os.path.exists(PAGE):
+        print("找不到 qas_config_builder.html：" + PAGE)
+        return
+
+    for i in range(MAX_TRIES):
+        port = START_PORT + i
+        try:
+            httpd = ThreadingHTTPServer((HOST, port), Handler)
+            break
+        except OSError:
+            continue
+    else:
+        print("端口 %d~%d 都被占用，启动失败" % (START_PORT, START_PORT + MAX_TRIES - 1))
+        return
+
+    url = "http://%s:%d/" % (HOST, port)
+    print("配置工具已启动：" + url)
+    threading.Thread(target=idle_watch, daemon=True).start()
+
+    # 守护线程打开浏览器，避免 webbrowser.open 阻塞导致进程无法退出
+    def _open():
+        time.sleep(0.6)
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+
+    threading.Thread(target=_open, daemon=True).start()
+    try:
+        httpd.serve_forever()
+    finally:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()
