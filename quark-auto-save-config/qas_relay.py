@@ -8,7 +8,8 @@
   3. 读写同目录 qas_push.json（青龙地址与凭据，跟着文件夹走）
   4. 同步本地运行体目录（../quark-auto-save-ql）到青龙：GET /_qlfiles、GET /_qlfile
   5. 正则预览：POST /quark/preview（服务端调夸克接口 + 跑正则，绕过跨域）
-  6. 关闭页面后自动退出
+  6. AI 正则生成：POST /ai/regex（分享文件名 + 意图交给 OpenAI 兼容端点，key 只存本地 qas_push.json）
+  7. 关闭页面后自动退出
 
 仅用标准库，不依赖 requests。
 """
@@ -36,6 +37,8 @@ IDLE_EXIT_MS = 180000  # 心跳断多久算浏览器已关（后台标签页 set
 BYE_EXIT_MS = 6000  # 收到 pagehide 后等这么久；期间有新请求（如刷新页面）则取消
 PROXY_TIMEOUT = 15
 PREVIEW_TIMEOUT = 30  # 夸克接口（分享列表可能分页多次）
+AI_TIMEOUT = 60  # AI 生成较慢，允许较长的有限等待（必须有超时）
+AI_MAX_NAMES = 60  # 喂给 AI 的文件名上限，超出截断省 token
 
 # 运行体目录（中继的兄弟目录），脚本同步功能的文件来源
 QL_DIR = os.path.normpath(os.path.join(HERE, "..", "quark-auto-save-ql"))
@@ -60,6 +63,16 @@ DEFAULT_CFG = {
     "file": "quark_config.json",
     "cron": "",
     "restart": True,
+    # AI 正则助手（OpenAI 兼容端点；默认智谱 glm-4-flash 免费，
+    # 换 DeepSeek 等只需改 ai_url/ai_model，key 只存本地不暴露给网页）
+    "ai_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "ai_key": "",
+    "ai_model": "glm-4-flash",
+    # 常用意图预设与最近一次意图（页面分批保存，走 /_cfg 增量合并）
+    "ai_intents": [],
+    "ai_last_intent": "",
+    # 自定义系统提示词：留空回退内置 AI_SYSTEM_PROMPT
+    "ai_prompt": "",
 }
 
 last_seen = time.time()
@@ -81,7 +94,9 @@ def read_cfg():
 
 
 def write_cfg(data):
-    merged = dict(DEFAULT_CFG)
+    # 从现有文件内容增量合并：页面各卡片（青龙/AI）分批只存自己的字段时，
+    # 不会把其他卡片已写入的字段清掉
+    merged = read_cfg()
     if isinstance(data, dict):
         merged.update(data)
     with open(CFG_FILE, "w", encoding="utf-8") as f:
@@ -440,6 +455,112 @@ def quark_preview(cookie, shareurl, task, magic_regex, fid=""):
             "fid": cur_fid, "link_fid": link_fid, "paths": paths, "warnings": warnings}
 
 
+# ============================================================
+# AI 正则生成：OpenAI 兼容端点（默认智谱 glm-4-flash 免费）
+# ============================================================
+AI_SYSTEM_PROMPT = (
+    "你是夸克网盘自动转存工具的正则专家。引擎用 Python re 库："
+    "pattern 是匹配文件名的 Python 正则（re.search 语义，raw 字符串，"
+    "不要用 /pattern/flags 的 JS 写法）；replace 是 re.sub 的替换模板，"
+    "可用 \\1 \\2 反向引用，也可用魔法变量：{TASKNAME}=任务名、"
+    "{SXX}=季号(如 S01)、{E}=集数、{EXT}=扩展名(不含点)、{DATE}=日期、"
+    "{YEAR}=年份、{PART}=部/集标记、{CHINESE}=中文片段。"
+    "规则：pattern 必须能被 Python re.compile 编译；不需要改名时 replace 为空字符串。"
+    "只输出一个 JSON 对象，不要任何解释：\n"
+    '{"pattern": "Python正则", "replace": "替换模板或空字符串"}'
+)
+
+
+def _ai_chat(cfg, messages):
+    """调用 OpenAI 兼容对话接口，返回 message.content 文本；异常抛给调用方"""
+    body = json.dumps({
+        "model": (cfg.get("ai_model") or "").strip() or "glm-4-flash",
+        "messages": messages,
+        "temperature": 0.2,
+    }).encode("utf-8")
+    url = (cfg.get("ai_url") or "").strip().rstrip("/")
+    if not url.endswith("/chat/completions"):
+        url += "/chat/completions"
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "content-type": "application/json",
+            "authorization": "Bearer " + (cfg.get("ai_key") or "").strip(),
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=AI_TIMEOUT) as r:
+        resp = json.loads(r.read().decode("utf-8"))
+    content = ((resp.get("choices") or [{}])[0].get("message") or {}).get("content")
+    return content if isinstance(content, str) else ""
+
+
+def _ai_extract_json(text):
+    """从 AI 回复中提取首个 JSON 对象（容忍 markdown 代码块与前后废话）"""
+    m = re.search(r"\{[\s\S]*\}", text or "")
+    if not m:
+        return None
+    try:
+        obj = json.loads(m.group())
+    except json.JSONDecodeError:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def ai_regex(cfg, names, intent, taskname=""):
+    """把分享文件名 + 用户意图交给 AI 生成 pattern/replace；编译失败自动带错误重试一次"""
+    if not (cfg.get("ai_key") or "").strip():
+        return {"ok": False, "message": "AI API Key 尚未配置：请到「进阶设置 → AI 正则助手」卡片填写"}
+    if not (cfg.get("ai_url") or "").strip():
+        return {"ok": False, "message": "AI API 端点未配置：请到「进阶设置 → AI 正则助手」卡片填写"}
+    names = [str(n) for n in (names or []) if str(n).strip()]
+    if not names:
+        return {"ok": False, "message": "没有文件名可提供给 AI"}
+    if not (intent or "").strip():
+        return {"ok": False, "message": "请先用一句话描述想要的匹配规则"}
+
+    shown = names[:AI_MAX_NAMES]
+    lines = "\n".join("- " + n for n in shown)
+    if len(names) > len(shown):
+        lines += "\n（仅列出前 %d 个，其余文件命名规律相同）" % len(shown)
+    user_msg = ("任务名：" + taskname + "\n") if taskname else ""
+    user_msg += "分享文件名：\n" + lines + "\n用户意图：" + intent.strip()
+
+    system_prompt = (cfg.get("ai_prompt") or "").strip() or AI_SYSTEM_PROMPT
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_msg},
+    ]
+    last_err = ""
+    for _ in range(2):  # 正则编译失败 → 带错误重试一次
+        try:
+            content = _ai_chat(cfg, messages)
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = e.read().decode("utf-8", "replace")[:300]
+            except Exception:
+                pass
+            return {"ok": False, "message": "AI 服务返回 HTTP %d：%s" % (e.code, detail or e.reason)}
+        except Exception as e:
+            return {"ok": False, "message": "请求 AI 服务失败：" + str(e)}
+        obj = _ai_extract_json(content)
+        if not obj or not isinstance(obj.get("pattern"), str) or not obj["pattern"].strip():
+            return {"ok": False, "message": "AI 没有返回有效的 pattern，回复：" + (content or "")[:200]}
+        pattern = obj["pattern"]
+        replace = obj.get("replace") if isinstance(obj.get("replace"), str) else ""
+        try:
+            re.compile(pattern)
+        except re.error as e:
+            last_err = str(e)
+            messages.append({"role": "assistant", "content": content})
+            messages.append({"role": "user", "content": "你给的正则无法编译：" + last_err + "。请按要求的 JSON 格式重新输出。"})
+            continue
+        return {"ok": True, "pattern": pattern, "replace": replace}
+    return {"ok": False, "message": "AI 给出的正则两次都无法编译：" + last_err}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "QASRelay/1.0"
     protocol_version = "HTTP/1.1"
@@ -503,6 +624,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(200, {"ok": True})
             except Exception as e:
                 return self._send_json(400, {"ok": False, "message": str(e)})
+        if path == "/ai/prompt":
+            return self._send_json(200, {"prompt": AI_SYSTEM_PROMPT})
         if path == "/_qlfiles":
             if not os.path.isdir(QL_DIR):
                 return self._send_json(500, {"ok": False, "message": "找不到运行体目录：" + QL_DIR})
@@ -545,6 +668,20 @@ class Handler(BaseHTTPRequestHandler):
                     "夸克接口返回 HTTP %d：%s" % (e.code, detail or e.reason)})
             except Exception as e:
                 return self._send_json(502, {"ok": False, "message": "请求夸克接口失败：" + str(e)})
+            return self._send_json(200, result)
+        if path == "/ai/regex":
+            try:
+                body = json.loads(self._read_body().decode("utf-8") or "{}")
+            except Exception as e:
+                return self._send_json(400, {"ok": False, "message": "请求体不是合法 JSON：" + str(e)})
+            if not isinstance(body, dict):
+                body = {}
+            result = ai_regex(
+                read_cfg(),
+                body.get("names") if isinstance(body.get("names"), list) else [],
+                (body.get("intent") or "").strip(),
+                (body.get("taskname") or "").strip(),
+            )
             return self._send_json(200, result)
         if path in ("/", "/index.html"):
             try:

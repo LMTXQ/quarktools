@@ -24,16 +24,24 @@ qas_relay.py 中继逻辑自检（离线，无需网络/青龙）
     链接缺 pwd_id、cookie 为空、stoken 获取失败、分享详情接口失败、
     非法正则、分页拉全
 
+AI 正则函数层（A 组）——ai_regex / _ai_extract_json：
+    缺 key/端点、空文件名/空意图的前置校验；AI 回复 JSON 提容纳错
+    （markdown 围栏/数组/无 JSON/非法 JSON）；正则编译失败自动带错误
+    重试一次、两次失败报错；pattern 非法/replace 非字符串；HTTP 错误
+    与网络异常提示可读；文件名超 60 个截断省 token
+
 端口绑定补充（B 组）——双中继并存问题回归：
     端口被占时 bind 失败自动换下一个候选端口；同端口重复 bind 被拒绝
     （allow_reuse_address 已关闭）；候选端口全被占时返回 None
 
-HTTP 层补充（E/C/F/X/H 组）——真实本地端口起停服务器（冒烟即内含）：
+HTTP 层补充（E/C/F/X/H/I 组）——真实本地端口起停服务器（冒烟即内含）：
     E  探活端点 /_alive、/_ping、/_bye、404、首页 /
-    C  配置读写 /_cfg（临时文件，绝不触碰真实 qas_push.json）
+    C  配置读写 /_cfg（临时文件，绝不触碰真实 qas_push.json；分批保存
+       增量合并——青龙/AI 各卡片只存自己的字段时不互清）
     F  本地文件 /_qlfiles、/_qlfile（含路径穿越拦截、二进制、编码错误）
     X  青龙代理 /ql/*（头校验、透传、上游不可达、上游错误状态透传）
     H  POST /quark/preview 的 HTTP 状态码与错误信息
+    I  POST /ai/regex 的请求体校验与正常路径（临时配置文件，不外发网络）
 """
 import json
 import os
@@ -451,6 +459,11 @@ def case_c_cfg(tmpdir, relay_url):
               and cfg.get("path") == "quark-auto-save-ql"
               and cfg.get("restart") is True,
               json.dumps(cfg, ensure_ascii=False))
+        check("默认值含 AI 正则字段（url/model/空 key/空常用意图/空最近意图/空自定义提示词）",
+              cfg.get("ai_url") and cfg.get("ai_model") == "glm-4-flash"
+              and cfg.get("ai_key") == "" and cfg.get("ai_intents") == []
+              and cfg.get("ai_last_intent") == "" and cfg.get("ai_prompt") == "",
+              json.dumps(cfg, ensure_ascii=False))
         code, body = _req(relay_url + "_cfg", method="POST",
                           data=json.dumps({"base": "http://127.0.0.1:5700",
                                            "cid": "test-cid", "cs": "test-cs"})
@@ -467,6 +480,37 @@ def case_c_cfg(tmpdir, relay_url):
         code, body = _req(relay_url + "_cfg")
         cfg = json.loads(body)
         check("GET 读回刚保存的值", cfg.get("base") == "http://127.0.0.1:5700",
+              json.dumps(cfg, ensure_ascii=False))
+
+        # 增量合并：页面青龙/AI 各卡片分批只存自己的字段，不能互清
+        code, body = _req(relay_url + "_cfg", method="POST",
+                          data=json.dumps({"ai_key": "sk-test"}).encode("utf-8"))
+        check("分批保存 AI 卡片字段 → ok:true",
+              code == 200 and json.loads(body).get("ok") is True, str((code, body)))
+        code, body = _req(relay_url + "_cfg", method="POST",
+                          data=json.dumps({"base": "http://10.0.0.2:5700"}).encode("utf-8"))
+        check("再分批保存青龙卡片字段 → ok:true", code == 200, str(code))
+        code, body = _req(relay_url + "_cfg")
+        cfg = json.loads(body)
+        check("增量合并：分批保存的字段共存（ai_key/cid 保留 + base 更新）",
+              cfg.get("ai_key") == "sk-test" and cfg.get("cid") == "test-cid"
+              and cfg.get("base") == "http://10.0.0.2:5700",
+              json.dumps(cfg, ensure_ascii=False))
+
+        # 方案 C + 系统提示词可编辑：常用意图/最近意图/自定义提示词（保存读回、与其他字段共存不互清）
+        code, body = _req(relay_url + "_cfg", method="POST",
+                          data=json.dumps({"ai_intents": ["只要 mp4", "去前缀"],
+                                           "ai_last_intent": "上次意图",
+                                           "ai_prompt": "自定义提示词"}).encode("utf-8"))
+        check("分批保存常用意图字段 → ok:true",
+              code == 200 and json.loads(body).get("ok") is True, str((code, body)))
+        code, body = _req(relay_url + "_cfg")
+        cfg = json.loads(body)
+        check("常用意图/最近意图/自定义提示词保存后读回（其他字段不丢）",
+              cfg.get("ai_intents") == ["只要 mp4", "去前缀"]
+              and cfg.get("ai_last_intent") == "上次意图"
+              and cfg.get("ai_prompt") == "自定义提示词"
+              and cfg.get("ai_key") == "sk-test",
               json.dumps(cfg, ensure_ascii=False))
         code, body = _req(relay_url + "_cfg", method="POST", data=b"{not-json")
         check("POST 非法 JSON → 400 + message",
@@ -616,6 +660,217 @@ def case_h_preview_http(relay_url):
           code == 200 and o.get("ok") is True and o.get("total") == 2, str((code, o)))
 
 
+# ============================================================
+# AI 正则补充用例（A 组函数层 + I 组 HTTP 层）
+# ============================================================
+AI_CFG = {"ai_url": "https://ai.example/v4/chat/completions", "ai_key": "sk-test",
+          "ai_model": "glm-4-flash"}
+
+
+def case_a_ai_regex():
+    print("[A] ai_regex 函数层：前置校验 / JSON 提容 / 编译重试 / 提示可读")
+    r = qas_relay.ai_regex({}, ["a.mp4"], "意图")
+    check("缺 key：明确提示去进阶设置配置",
+          r.get("ok") is False and "尚未配置" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+    r = qas_relay.ai_regex({"ai_key": "sk-test"}, ["a.mp4"], "意图")
+    check("缺端点：明确提示", r.get("ok") is False and "端点未配置" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+    r = qas_relay.ai_regex(AI_CFG, [], "意图")
+    check("没有文件名：明确报错", r.get("ok") is False and "没有文件名" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+    r = qas_relay.ai_regex(AI_CFG, ["a.mp4"], "   ")
+    check("空意图：明确报错", r.get("ok") is False and "一句话" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+
+    # _ai_extract_json：裸 JSON / markdown 围栏 / 数组 / 无 JSON / 非法 JSON
+    check("提取：裸 JSON 对象",
+          qas_relay._ai_extract_json('{"pattern":"a"}') == {"pattern": "a"})
+    check("提取：markdown 围栏与前后废话",
+          qas_relay._ai_extract_json('好的```json\n{"pattern":"a"}\n```以上') == {"pattern": "a"})
+    check("提取：数组 → None", qas_relay._ai_extract_json("[1,2]") is None)
+    check("提取：无 JSON → None", qas_relay._ai_extract_json("抱歉我不明白") is None)
+    check("提取：非法 JSON → None", qas_relay._ai_extract_json('{"pattern": }') is None)
+
+    # 正常生成：捕获提示词验证 任务名 / 意图 trim / 超 60 个截断
+    capture = {}
+
+    def good_chat(cfg, messages):
+        capture["messages"] = messages
+        # 源码 4 个反斜杠 = 字符串里 2 个 = JSON 解析后 1 个（\.mp4$）
+        return '{"pattern": "\\\\.mp4$", "replace": "{E}.{EXT}"}'
+
+    old_chat = qas_relay._ai_chat
+    qas_relay._ai_chat = good_chat
+    try:
+        names = ["f%03d.mp4" % i for i in range(61)]
+        r = qas_relay.ai_regex(AI_CFG, names, "  只要 mp4 视频文件  ", taskname="测试剧")
+        check("正常生成：ok:true 且 pattern/replace 原样返回",
+              r.get("ok") is True and r.get("pattern") == "\\.mp4$"
+              and r.get("replace") == "{E}.{EXT}",
+              json.dumps(r, ensure_ascii=False))
+        user_msg = (capture["messages"] or [{}])[-1].get("content", "")
+        check("提示词含任务名与 trim 后的意图",
+              "任务名：测试剧" in user_msg
+              and "用户意图：只要 mp4 视频文件" in user_msg, user_msg)
+        check("超 60 个文件名截断：f059 在、f060 不在、带截断说明",
+              "f059.mp4" in user_msg and "f060.mp4" not in user_msg
+              and "仅列出前 60" in user_msg, user_msg)
+        check("system 提示词说明 Python re 规则",
+              "Python re" in capture["messages"][0].get("content", ""))
+        qas_relay.ai_regex(dict(AI_CFG, ai_prompt="自定义提示词XYZ"), ["a.mp4"], "只要 mp4")
+        check("自定义系统提示词生效：非空覆盖内置",
+              capture["messages"][0].get("content") == "自定义提示词XYZ",
+              str(capture["messages"][0]))
+        qas_relay.ai_regex(dict(AI_CFG, ai_prompt="   "), ["a.mp4"], "只要 mp4")
+        check("空白自定义提示词：回退内置",
+              "Python re" in capture["messages"][0].get("content", ""))
+
+        # 编译失败 → 带错误自动重试一次，第二次成功
+        seq = []
+
+        def flaky_chat(cfg, messages):
+            seq.append(list(messages))
+            if len(seq) == 1:
+                return '{"pattern": "([unclosed", "replace": ""}'
+            return '{"pattern": "\\\\.mp4$", "replace": ""}'
+
+        qas_relay._ai_chat = flaky_chat
+        r = qas_relay.ai_regex(AI_CFG, ["a.mp4"], "只要 mp4")
+        check("编译失败自动重试一次后成功",
+              r.get("ok") is True and r.get("pattern") == "\\.mp4$" and len(seq) == 2,
+              json.dumps(r, ensure_ascii=False))
+        check("重试时把编译错误与 AI 回复带回对话",
+              seq[1][-1].get("content", "").startswith("你给的正则无法编译")
+              and seq[1][-2].get("role") == "assistant", str(seq[1][-2:]))
+
+        def bad_chat(cfg, messages):
+            seq.append(1)
+            return '{"pattern": "([unclosed", "replace": ""}'
+
+        seq[:] = []
+        qas_relay._ai_chat = bad_chat
+        r = qas_relay.ai_regex(AI_CFG, ["a.mp4"], "只要 mp4")
+        check("两次都无法编译：报错且只调用两次",
+              r.get("ok") is False and "两次都无法编译" in r.get("message", "")
+              and len(seq) == 2, json.dumps(r, ensure_ascii=False))
+
+        qas_relay._ai_chat = lambda cfg, messages: "抱歉，我无法理解"
+        r = qas_relay.ai_regex(AI_CFG, ["a.mp4"], "只要 mp4")
+        check("回复里没有 JSON：给出回复摘要",
+              r.get("ok") is False and "没有返回有效的 pattern" in r.get("message", "")
+              and "抱歉" in r.get("message", ""), json.dumps(r, ensure_ascii=False))
+
+        qas_relay._ai_chat = lambda cfg, messages: '{"pattern": 123, "replace": ""}'
+        r = qas_relay.ai_regex(AI_CFG, ["a.mp4"], "只要 mp4")
+        check("pattern 非字符串：报错",
+              r.get("ok") is False and "没有返回有效的 pattern" in r.get("message", ""),
+              json.dumps(r, ensure_ascii=False))
+        qas_relay._ai_chat = lambda cfg, messages: '{"pattern": "   ", "replace": ""}'
+        r = qas_relay.ai_regex(AI_CFG, ["a.mp4"], "只要 mp4")
+        check("pattern 为空白串：报错",
+              r.get("ok") is False and "没有返回有效的 pattern" in r.get("message", ""),
+              json.dumps(r, ensure_ascii=False))
+        qas_relay._ai_chat = lambda cfg, messages: '{"pattern": "\\\\.mp4$", "replace": 123}'
+        r = qas_relay.ai_regex(AI_CFG, ["a.mp4"], "只要 mp4")
+        check("replace 非字符串：置空不报错",
+              r.get("ok") is True and r.get("replace") == "",
+              json.dumps(r, ensure_ascii=False))
+
+        # _ai_chat URL 归一化：缺 /chat/completions 自动补全（打桩 urlopen，不外发网络）
+        old_open = qas_relay.urllib.request.urlopen
+        seen = {}
+
+        def fake_open(req, timeout=None):
+            seen["url"] = req.full_url
+            return io.BytesIO('{"choices":[{"message":{"content":"ok"}}]}'.encode("utf-8"))
+
+        qas_relay.urllib.request.urlopen = fake_open
+        real_chat = old_chat  # 前面的用例把 _ai_chat 换成了桩，这里恢复真实函数走 urlopen
+        qas_relay._ai_chat = real_chat
+        try:
+            for raw, want in [
+                ("https://x.cn/v1", "https://x.cn/v1/chat/completions"),
+                ("https://x.cn/v1/", "https://x.cn/v1/chat/completions"),
+                ("https://x.cn/api/paas/v4/chat/completions",
+                 "https://x.cn/api/paas/v4/chat/completions"),
+                ("https://x.cn/v4/chat/completions/",
+                 "https://x.cn/v4/chat/completions"),
+            ]:
+                qas_relay._ai_chat({"ai_url": raw, "ai_key": "k", "ai_model": "m"}, [])
+                check("URL 归一化：%s" % raw, seen.get("url") == want, seen.get("url"))
+        finally:
+            qas_relay.urllib.request.urlopen = old_open
+
+        def http_err_chat(cfg, messages):
+            raise urllib.error.HTTPError(
+                "https://ai.example", 401, "Unauthorized", {},
+                io.BytesIO('{"error":{"message":"invalid api key"}}'.encode("utf-8")))
+
+        qas_relay._ai_chat = http_err_chat
+        r = qas_relay.ai_regex(AI_CFG, ["a.mp4"], "只要 mp4")
+        check("AI 服务 HTTP 错误：状态码与响应摘要",
+              r.get("ok") is False and "HTTP 401" in r.get("message", "")
+              and "invalid api key" in r.get("message", ""),
+              json.dumps(r, ensure_ascii=False))
+
+        def boom_chat(cfg, messages):
+            raise RuntimeError("connection refused")
+
+        qas_relay._ai_chat = boom_chat
+        r = qas_relay.ai_regex(AI_CFG, ["a.mp4"], "只要 mp4")
+        check("网络异常：提示可读不裸抛",
+              r.get("ok") is False and "请求 AI 服务失败" in r.get("message", "")
+              and "connection refused" in r.get("message", ""),
+              json.dumps(r, ensure_ascii=False))
+    finally:
+        qas_relay._ai_chat = old_chat
+
+
+def case_i_ai_http(tmpdir, relay_url):
+    print("[I] POST /ai/regex HTTP 层（临时配置文件，不触碰真实 qas_push.json）")
+    old_cfg = qas_relay.CFG_FILE
+    qas_relay.CFG_FILE = os.path.join(tmpdir, "ai_push.json")
+    old_chat = qas_relay._ai_chat
+    try:
+        code, body = _req(relay_url + "ai/regex", method="POST", data=b"{bad json")
+        o = json.loads(body)
+        check("请求体非法 JSON → 400 + ok:false + 提示",
+              code == 400 and o.get("ok") is False and o.get("message"), str((code, o)))
+        code, body = _req(relay_url + "ai/regex", method="POST", data=b'["not","dict"]')
+        o = json.loads(body)
+        check("数组请求体按空参处理 → 200 + 未配置 key 提示",
+              code == 200 and o.get("ok") is False and "尚未配置" in o.get("message", ""),
+              str((code, o)))
+
+        # 写入 AI 配置后走通全链路（_ai_chat 打桩，不外发网络）
+        with open(qas_relay.CFG_FILE, "w", encoding="utf-8") as f:
+            json.dump({"ai_url": "https://ai.example/v4/chat/completions",
+                       "ai_key": "sk-test", "ai_model": "glm-4-flash"}, f)
+
+        def fake_chat(cfg, messages):
+            return '{"pattern": "\\\\.mp4$", "replace": "{E}.{EXT}"}'
+
+        qas_relay._ai_chat = fake_chat
+        code, body = _req(relay_url + "ai/regex", method="POST",
+                          data=json.dumps({"names": ["第01集.mp4", "海报.jpg"],
+                                           "intent": "只要 mp4", "taskname": "剧"})
+                          .encode("utf-8"))
+        o = json.loads(body)
+        check("正常路径 → 200 + ok:true + pattern/replace",
+              code == 200 and o.get("ok") is True and o.get("pattern") == "\\.mp4$"
+              and o.get("replace") == "{E}.{EXT}", str((code, o)))
+
+        code, body = _req(relay_url + "ai/prompt")
+        o = json.loads(body)
+        check("GET /ai/prompt → 200 + 内置默认提示词原文",
+              code == 200 and o.get("prompt") == qas_relay.AI_SYSTEM_PROMPT
+              and "Python re" in o.get("prompt", ""), str((code, o)))
+    finally:
+        qas_relay.CFG_FILE = old_cfg
+        qas_relay._ai_chat = old_chat
+
+
 def _run_http_cases():
     """起两个本地服务器（中继 + 假青龙）跑 HTTP 层用例；finally 里彻底清理"""
     relay = None
@@ -640,6 +895,8 @@ def _run_http_cases():
         print("")
         case_h_preview_http(relay_url)
         print("")
+        case_i_ai_http(tmpdir, relay_url)
+        print("")
     finally:
         qas_relay.quark_request = old_request
         for srv in (relay, upstream):
@@ -651,7 +908,7 @@ def _run_http_cases():
 
 for case in [case_r1_defined, case_r2_undefined_warning, case_r3_link_subdir_paths,
              case_r4_fallback_paths, case_r5_enter_subdir, case_r6_exists_flag,
-             case_v_preview_errors, case_b_bind_conflict]:
+             case_v_preview_errors, case_b_bind_conflict, case_a_ai_regex]:
     case()
     print("")
 

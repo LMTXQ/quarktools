@@ -2256,6 +2256,340 @@ async function test33_additionEditor() {
     html.slice(0, 200));
 }
 
+/* 用例 34：AI 正则助手 —— 读取分享文件名（pattern/replace 置空，旧正则坏了
+ * 也能拿文件名）、意图为空先提示且不发请求、请求体带 trim 后意图/任务名/
+ * 文件名、结果渲染（应用并预览按钮、表达式转义）、应用后回写任务并自动
+ * 预览（弹窗切回「任务预览」）、错误路径（AI ok:false 可读提示 / 分享失效 /
+ * 无 Cookie 前置提醒） */
+async function test34_aiRegexAssistant() {
+  console.log('[用例34] AI 正则助手：读取文件名 → 意图 → 生成 → 应用');
+  var previewBodies = [];
+  var aiBodies = [];
+  var routes = [
+    { url: '/quark/preview', body: function (url, opts) {
+        previewBodies.push(JSON.parse((opts && opts.body) || '{}'));
+        return { ok: true, list: [
+          { name: 'EP01.mp4', dir: false, match: true },
+          { name: '海报.jpg', dir: false, match: false },
+          { name: '第四季', dir: true, match: false }
+        ], paths: [], total: 3 };
+      } },
+    { url: '/ai/regex', body: function (url, opts) {
+        aiBodies.push(JSON.parse((opts && opts.body) || '{}'));
+        return { ok: true, pattern: '\\.mp4$', replace: '{E}.{EXT}' };
+      } },
+  ];
+  var sb = loadPage({ fetch: fetchRouter(routes) });
+  fillCommonForm(sb);
+  var err = null;
+  try { await sb.aiRegexTask(0); } catch (e) { err = e; }
+  await flush();
+  check('aiRegexTask 正常完成（不抛异常）', !err, err && err.stack);
+  check('读取文件名走 /quark/preview 且 pattern/replace 置空',
+    previewBodies.length === 1 && previewBodies[0].task.pattern === ''
+      && previewBodies[0].task.replace === '',
+    JSON.stringify(previewBodies[0] && previewBodies[0].task));
+  check('弹窗标题与意图表单渲染（3 个文件名）',
+    sb.document.getElementById('modalTitle').textContent === 'AI 正则助手'
+      && sb.document.getElementById('modalBody').innerHTML.indexOf('id="aiIntent"') >= 0
+      && sb.document.getElementById('modalBody').innerHTML.indexOf('aiGenerate()') >= 0
+      && sb.document.getElementById('modalBody').innerHTML.indexOf('已读取 <b>3</b> 个') >= 0);
+
+  /* 空意图：提示且不发 /ai/regex 请求 */
+  sb.document.getElementById('aiIntent').value = '   ';
+  await sb.aiGenerate();
+  await flush();
+  check('空意图：提示先描述规则且未发 AI 请求',
+    aiBodies.length === 0
+      && sb.document.getElementById('aiResult').innerHTML.indexOf('请先用一句话描述') >= 0);
+
+  /* 正常生成：请求体 + 结果渲染 */
+  sb.document.getElementById('aiIntent').value = '  只要 mp4 视频  ';
+  await sb.aiGenerate();
+  await flush();
+  check('生成请求体：意图 trim、任务名、文件名（含目录名）',
+    aiBodies.length === 1 && aiBodies[0].intent === '只要 mp4 视频'
+      && aiBodies[0].taskname === '测试剧'
+      && aiBodies[0].names.length === 3 && aiBodies[0].names[0] === 'EP01.mp4'
+      && aiBodies[0].names[2] === '第四季',
+    JSON.stringify(aiBodies[0] || {}));
+  var rhtml = sb.document.getElementById('aiResult').innerHTML;
+  check('结果渲染：应用按钮 + 匹配/替换表达式',
+    rhtml.indexOf('aiApply(0)') >= 0 && rhtml.indexOf('\\.mp4$') >= 0
+      && rhtml.indexOf('{E}.{EXT}') >= 0, rhtml);
+
+  /* 应用并预览：回写任务 + 弹窗切回预览 */
+  try { await sb.aiApply(0); } catch (e) { err = e; }
+  await flush();
+  check('aiApply 正常完成（不抛异常）', !err, err && err.stack);
+  check('应用后任务 pattern/replace 已回写',
+    sb.state.tasklist[0].pattern === '\\.mp4$'
+      && sb.state.tasklist[0].replace === '{E}.{EXT}',
+    JSON.stringify(sb.state.tasklist[0]));
+  check('应用后自动预览：第二个 preview 请求带新正则',
+    previewBodies.length === 2 && previewBodies[1].task.pattern === '\\.mp4$',
+    JSON.stringify(previewBodies[1] && previewBodies[1].task));
+  check('弹窗切回任务预览（意图表单已不在）',
+    sb.document.getElementById('modalTitle').textContent === '任务预览'
+      && sb.document.getElementById('modalBody').innerHTML.indexOf('aiIntent') < 0);
+
+  /* 错误路径 1：AI 返回 ok:false → 结果区显示可读提示 */
+  var sb2 = loadPage({ fetch: fetchRouter([
+    { url: '/quark/preview', body: { ok: true, list: [{ name: 'EP01.mp4' }], paths: [] } },
+    { url: '/ai/regex', body: { ok: false, message: 'AI API Key 尚未配置：请到「进阶设置 → AI 正则助手」卡片填写' } },
+  ]) });
+  fillCommonForm(sb2);
+  await sb2.aiRegexTask(0);
+  await flush();
+  sb2.document.getElementById('aiIntent').value = '只要 mp4';
+  await sb2.aiGenerate();
+  await flush();
+  check('AI ok:false：结果区显示可读提示（含卡片指引）',
+    sb2.document.getElementById('aiResult').innerHTML.indexOf('尚未配置') >= 0
+      && sb2.document.getElementById('aiResult').innerHTML.indexOf('pv-warn') >= 0);
+
+  /* 错误路径 2：读取分享失败 → 弹窗内显示上游 message */
+  var sb3 = loadPage({ fetch: fetchRouter([
+    { url: '/quark/preview', body: { ok: false, message: '分享已失效，去分享主页看看' } },
+  ]) });
+  fillCommonForm(sb3);
+  await sb3.aiRegexTask(0);
+  await flush();
+  check('读取分享失败：弹窗显示上游 message',
+    sb3.document.getElementById('modalBody').innerHTML.indexOf('分享已失效') >= 0
+      && sb3.document.getElementById('modalBody').innerHTML.indexOf('res-hero err') >= 0);
+
+  /* 错误路径 3：无 Cookie → 前置提醒，不发请求 */
+  var sb4 = loadPage();
+  sb4.state.tasklist.push({
+    taskname: 'T4', shareurl: 'https://pan.quark.cn/s/zz', savepath: '/t4',
+    pattern: '', replace: ''
+  });
+  var p4 = sb4.aiRegexTask(0);
+  await answerDialog(sb4, true);
+  await p4;
+  check('无 Cookie：前置提醒（不发请求）',
+    lastDialogMsg(sb4).indexOf('Cookie') >= 0);
+}
+
+/* 用例 35：AI 常用意图预设（方案 C）—— loadQlCfg 回填/过滤、卡片渲染转义、
+   弹窗快捷填入与预填上次意图、生成时持久化 ai_last_intent、存为常用/增删改 */
+async function test35_aiIntentPresets() {
+  console.log('[用例35] 常用意图预设：回填过滤 / 渲染转义 / 快捷填入 / 预填 / 持久化');
+  var cfgBodies = [];
+  var routes = [
+    { url: '/quark/preview', body: { ok: true, list: [{ name: 'EP01.mp4' }], paths: [] } },
+    { url: '/ai/regex', body: { ok: true, pattern: '\\.mp4$', replace: '' } },
+    { url: '/ai/prompt', body: { prompt: '内置默认提示词XYZ' } },
+    { url: '/_cfg', body: function (url, opts) {
+        if (opts && opts.method === 'POST') {
+          cfgBodies.push(JSON.parse(opts.body || '{}'));
+          return { ok: true };
+        }
+        // 页面启动会自动 GET /_cfg 回填：返回与手动 loadQlCfg 相同的值，
+        // 否则这条异步回填链会在首次 await 时解析，把测试刚设置的意图状态清空
+        return { ai_intents: ['只要 mp4 视频', '<img src=x onerror=alert(1)>'], ai_last_intent: '上次意图A', ai_prompt: '自定义系统提示词' };
+      } },
+  ];
+  var sb = loadPage({ fetch: fetchRouter(routes) });
+  fillCommonForm(sb);
+
+  /* 空列表：卡片占位提示 */
+  sb.renderAiIntents();
+  check('空常用意图：卡片显示占位提示',
+    sb.document.getElementById('aiIntentList').innerHTML.indexOf('还没有常用意图') >= 0);
+
+  /* loadQlCfg：非法项过滤 + 上次意图回填 + 卡片渲染 */
+  sb.loadQlCfg({ ai_intents: ['只要 mp4 视频', '', 42, '<img src=x onerror=alert(1)>'],
+                 ai_last_intent: '上次意图A', ai_prompt: '自定义系统提示词' });
+  check('loadQlCfg：过滤空串/非字符串，保留合法意图',
+    sb.AI_INTENTS.length === 2 && sb.AI_INTENTS[0] === '只要 mp4 视频',
+    JSON.stringify(sb.AI_INTENTS));
+  check('loadQlCfg：上次意图回填 AI_LAST_INTENT', sb.AI_LAST_INTENT === '上次意图A');
+  check('loadQlCfg：系统提示词回填输入框',
+    sb.document.getElementById('aiPrompt').value === '自定义系统提示词');
+  check('aiCfg：系统提示词随 AI 卡片一并保存',
+    sb.aiCfg().ai_prompt === '自定义系统提示词');
+
+  /* 填入默认按钮：拉取 /ai/prompt 填入输入框 + 触发防抖保存 */
+  sb.aiPromptFillDefault();
+  await flush(450);
+  check('填入默认按钮：/ai/prompt 内容填入输入框',
+    sb.document.getElementById('aiPrompt').value === '内置默认提示词XYZ');
+  check('填入后触发防抖保存（ai_prompt 随卡片提交 /_cfg）',
+    cfgBodies.some(function (b) { return b.ai_prompt === '内置默认提示词XYZ'; }),
+    JSON.stringify(cfgBodies));
+  var listHtml = sb.document.getElementById('aiIntentList').innerHTML;
+  check('卡片渲染：恶意意图转义、onclick 只传下标（防注入）',
+    listHtml.indexOf('<img') < 0 && listHtml.indexOf('&lt;img') >= 0
+      && listHtml.indexOf('aiIntentEdit(1)') >= 0 && listHtml.indexOf('aiIntentDel(1)') >= 0,
+    listHtml);
+
+  /* AI 弹窗：快捷按钮 + 输入框内联预填上次意图 */
+  await sb.aiRegexTask(0);
+  await flush();
+  var bodyHtml = sb.document.getElementById('modalBody').innerHTML;
+  check('AI 弹窗：常用意图快捷按钮（点选填入）',
+    bodyHtml.indexOf('aiIntentPick(0)') >= 0 && bodyHtml.indexOf('只要 mp4 视频') >= 0);
+  check('AI 弹窗：输入框预填上次意图 + 存为常用按钮',
+    bodyHtml.indexOf('上次意图A') >= 0 && bodyHtml.indexOf('aiIntentSaveCur()') >= 0);
+
+  /* 点选预设填入输入框 */
+  sb.aiIntentPick(1);
+  check('aiIntentPick：点选填入输入框',
+    sb.document.getElementById('aiIntent').value === '<img src=x onerror=alert(1)>');
+
+  /* 生成：ai_last_intent trim 后写入 /_cfg，内存同步更新 */
+  sb.document.getElementById('aiIntent').value = '  只要 mp4 视频  ';
+  await sb.aiGenerate();
+  await flush();
+  check('生成时持久化上次意图（trim 后写入 /_cfg）',
+    cfgBodies.some(function (b) { return b.ai_last_intent === '只要 mp4 视频'; }),
+    JSON.stringify(cfgBodies));
+  check('生成后 AI_LAST_INTENT 更新', sb.AI_LAST_INTENT === '只要 mp4 视频');
+
+  /* 存为常用：入库 + 整表持久化；重复不入库；空意图弹提醒 */
+  sb.document.getElementById('aiIntent').value = '只要 mp4，去掉前缀改名';
+  await sb.aiIntentSaveCur();
+  await flush();
+  check('存为常用：入库并整表持久化',
+    sb.AI_INTENTS.indexOf('只要 mp4，去掉前缀改名') >= 0
+      && cfgBodies.some(function (b) {
+        return Array.isArray(b.ai_intents)
+          && b.ai_intents.indexOf('只要 mp4，去掉前缀改名') >= 0;
+      })
+      && sb.document.getElementById('aiResult').innerHTML.indexOf('已存为常用意图') >= 0,
+    JSON.stringify(cfgBodies));
+  var nBefore = sb.AI_INTENTS.length;
+  await sb.aiIntentSaveCur();
+  await flush();
+  check('重复存为常用：不入库，提示已在列表',
+    sb.AI_INTENTS.length === nBefore
+      && sb.document.getElementById('aiResult').innerHTML.indexOf('已经在常用列表') >= 0);
+  sb.document.getElementById('aiIntent').value = '';
+  var pEmpty = sb.aiIntentSaveCur();
+  await answerDialog(sb, true);
+  await pEmpty;
+  check('空意图存常用：弹「先写好一句话规则」提醒',
+    lastDialogMsg(sb).indexOf('请先写好') >= 0);
+
+  /* 卡片管理：添加（应答 trim / 取消不入库）、编辑、删除 */
+  var pAdd = sb.aiIntentAdd();
+  check('意图输入弹窗：3 行高 + 意图占位文案（覆盖 JSON 默认占位）',
+    sb.document.getElementById('cfmInput').rows === 3
+      && String(sb.document.getElementById('cfmInput').placeholder).indexOf('mp4') >= 0);
+  await answerDialog(sb, '  新的常用意图  ');
+  await pAdd;
+  await flush();
+  check('添加常用意图：trim 入库并持久化',
+    sb.AI_INTENTS.indexOf('新的常用意图') >= 0
+      && cfgBodies.some(function (b) {
+        return Array.isArray(b.ai_intents) && b.ai_intents.indexOf('新的常用意图') >= 0;
+      }));
+  var nBefore2 = sb.AI_INTENTS.length;
+  var pCancel = sb.aiIntentAdd();
+  await answerDialog(sb, null);
+  await pCancel;
+  check('添加常用意图：取消不入库', sb.AI_INTENTS.length === nBefore2);
+  var pEdit = sb.aiIntentEdit(sb.AI_INTENTS.indexOf('只要 mp4 视频'));
+  await answerDialog(sb, '改名后的意图');
+  await pEdit;
+  await flush();
+  check('编辑常用意图：新值替换旧值',
+    sb.AI_INTENTS.indexOf('改名后的意图') >= 0 && sb.AI_INTENTS.indexOf('只要 mp4 视频') < 0);
+  var nBefore3 = sb.AI_INTENTS.length;
+  var pDel = sb.aiIntentDel(sb.AI_INTENTS.indexOf('改名后的意图'));
+  await answerDialog(sb, true);
+  await pDel;
+  await flush();
+  var lastIntentsPost = null;
+  cfgBodies.forEach(function (b) { if (Array.isArray(b.ai_intents)) lastIntentsPost = b; });
+  check('删除常用意图：出库并整表持久化',
+    sb.AI_INTENTS.indexOf('改名后的意图') < 0 && sb.AI_INTENTS.length === nBefore3 - 1
+      && lastIntentsPost && lastIntentsPost.ai_intents.indexOf('改名后的意图') < 0);
+}
+
+/* 用例 36：AI 仅预览 —— 临时覆盖不写任务字段、子目录导航覆盖持续生效、
+   预览工具条（应用到任务 / 重新生成回表单且预填意图）、普通预览无 AI 工具条 */
+async function test36_aiPreviewOnly() {
+  console.log('[用例36] AI 仅预览：临时覆盖 / 工具条应用 / 重新生成 / 普通预览无工具条');
+  var previewBodies = [];
+  var routes = [
+    { url: '/quark/preview', body: function (url, opts) {
+        previewBodies.push(JSON.parse((opts && opts.body) || '{}'));
+        return { ok: true, list: [
+          { name: 'EP01.mp4', dir: false, match: true, re_name: 'E01.mp4' },
+          { name: '第四季', dir: true, match: false }
+        ], paths: [], total: 2, matched: 1, dir_count: 0, savepath: '/影视/测试剧' };
+      } },
+    { url: '/ai/regex', body: { ok: true, pattern: '\\.mp4$', replace: '{E}.{EXT}' } },
+  ];
+  var sb = loadPage({ fetch: fetchRouter(routes) });
+  fillCommonForm(sb);
+  var err = null;
+  try { await sb.aiRegexTask(0); } catch (e) { err = e; }
+  await flush();
+  check('aiRegexTask 正常完成', !err, err && err.stack);
+  sb.document.getElementById('aiIntent').value = '只要 mp4';
+  await sb.aiGenerate();
+  await flush();
+  var rhtml = sb.document.getElementById('aiResult').innerHTML;
+  check('结果区含「仅预览」按钮', rhtml.indexOf('aiPreviewOnly()') >= 0, rhtml);
+
+  /* 仅预览：请求带临时正则、任务字段不写入、弹窗切任务预览并带 AI 工具条 */
+  try { await sb.aiPreviewOnly(); } catch (e) { err = e; }
+  await flush();
+  check('aiPreviewOnly 正常完成', !err, err && err.stack);
+  check('预览请求使用 AI 正则（临时覆盖）',
+    previewBodies.length === 2 && previewBodies[1].task.pattern === '\\.mp4$'
+    && previewBodies[1].task.replace === '{E}.{EXT}',
+    JSON.stringify(previewBodies[1] && previewBodies[1].task));
+  check('任务字段未被写入', sb.state.tasklist[0].pattern !== '\\.mp4$',
+    JSON.stringify(sb.state.tasklist[0]));
+  var phtml = sb.document.getElementById('modalBody').innerHTML;
+  check('预览弹窗含 AI 工具条与“尚未写入任务”提示',
+    phtml.indexOf('aiApplyOverride()') >= 0 && phtml.indexOf('aiBackToForm()') >= 0
+    && phtml.indexOf('尚未写入任务') >= 0, phtml.slice(-400));
+  check('弹窗标题切为任务预览',
+    sb.document.getElementById('modalTitle').textContent === '任务预览');
+
+  /* 子目录导航：覆盖持续生效（不回退成任务旧正则） */
+  try { await sb.pvFetch(0, 'dsub'); } catch (e) { err = e; }
+  await flush();
+  check('进入子目录后覆盖仍生效',
+    previewBodies.length === 3 && previewBodies[2].task.pattern === '\\.mp4$'
+    && previewBodies[2].fid === 'dsub',
+    JSON.stringify(previewBodies[2] && previewBodies[2].task));
+
+  /* 重新生成：带着当前意图回 AI 弹窗 */
+  sb.aiBackToForm();
+  var fhtml = sb.document.getElementById('modalBody').innerHTML;
+  check('回到 AI 弹窗且预填当前意图',
+    fhtml.indexOf('id="aiIntent"') >= 0
+    && sb.document.getElementById('aiIntent').value === '只要 mp4',
+    sb.document.getElementById('aiIntent').value);
+
+  /* 再次仅预览 → 应用到任务：写入字段并转为普通预览（工具条消失） */
+  await sb.aiPreviewOnly();
+  await flush();
+  try { await sb.aiApplyOverride(); } catch (e) { err = e; }
+  await flush();
+  check('aiApplyOverride 正常完成', !err, err && err.stack);
+  check('应用后任务 pattern/replace 已回写',
+    sb.state.tasklist[0].pattern === '\\.mp4$'
+    && sb.state.tasklist[0].replace === '{E}.{EXT}',
+    JSON.stringify(sb.state.tasklist[0]));
+  check('应用后预览不再带 AI 工具条',
+    sb.document.getElementById('modalBody').innerHTML.indexOf('aiApplyOverride()') < 0);
+
+  /* 普通预览入口：无 AI 工具条、无“尚未写入任务”提示 */
+  try { await sb.previewTask(0); } catch (e) { err = e; }
+  await flush();
+  var nhtml = sb.document.getElementById('modalBody').innerHTML;
+  check('普通预览无 AI 工具条',
+    nhtml.indexOf('aiApplyOverride()') < 0 && nhtml.indexOf('尚未写入任务') < 0);
+}
+
 /* ---------- 执行 ---------- */
 console.log('夸克配置工具 · 页面逻辑自检（源文件：qas_config_builder.html）\n');
 const allTests = [test1_validateNoThrow, test2_duplicateName, test3_regressionSimulation,
@@ -2268,7 +2602,8 @@ const allTests = [test1_validateNoThrow, test2_duplicateName, test3_regressionSi
   test23_clipboardTask, test24_magicRegexRenderSafety, test25_cronRunOnceShowsLog,
   test26_autoCronRefreshOnBoot, test27_singleCronOnce, test28_tabSwitchAndCardCollapse,
   test29_fabPush, test30_runOnceConfigDiff, test31_fabGroup, test32_taskSearchAndGroup,
-  test33_additionEditor];
+  test33_additionEditor, test34_aiRegexAssistant, test35_aiIntentPresets,
+  test36_aiPreviewOnly];
 
 (async function run() {
   for (const t of allTests) {

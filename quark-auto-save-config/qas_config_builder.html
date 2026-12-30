@@ -258,7 +258,7 @@
   .cfm-btns { display: flex; gap: 10px; justify-content: flex-end; padding: 0 18px 16px; }
   .cfm-alert .cfm-btns { justify-content: center; }
   .cfm-alert .cfm-cancel { display: none; }
-  #cfmInput { display: none; width: 100%; box-sizing: border-box; margin-top: 10px; font-family: Consolas, "Courier New", monospace; font-size: 12px; line-height: 1.5; resize: vertical; }
+  #cfmInput { display: none; width: calc(100% - 36px); box-sizing: border-box; margin: 0 18px 12px; font-family: Consolas, "Courier New", monospace; font-size: 12px; line-height: 1.5; resize: vertical; }
   /* 任务卡片：默认折叠，点标题行展开（对齐原版 WebUI 交互） */
   .task-row .row-head { cursor: pointer; }
   .task-row > .task-body { display: none; padding-top: 4px; }
@@ -325,7 +325,7 @@
 <body>
 <div class="wrap">
   <h1>夸克自动转存 · 配置工具</h1>
-  <p class="sub">编辑 <code>quark_config.json</code> 配置与运行状态，可直接推送到青龙脚本目录，也可从青龙读回。另支持：同步运行体脚本到青龙、任务正则预览、查看运行日志。凭据存在同目录 <code>qas_push.json</code>。</p>
+  <p class="sub">编辑 <code>quark_config.json</code> 配置与运行状态，可直接推送到青龙脚本目录，也可从青龙读回。另支持：同步运行体脚本到青龙、任务正则预览、AI 生成正则、查看运行日志。凭据存在同目录 <code>qas_push.json</code>。</p>
 
   <nav class="sidenav" id="sideNav">
     <div class="nav-brand" title="夸克自动转存"><span class="navico">夸</span><span class="navtxt">夸克自动转存</span></div>
@@ -516,6 +516,44 @@
     <div id="mrList"></div>
     <div class="toolbar">
       <button onclick="addMagicRegex()">+ 添加自定义</button>
+    </div>
+  </div>
+
+  <!-- ========== AI 正则助手 ========== -->
+  <div class="card" id="cardAi">
+    <h2>AI 正则助手</h2>
+    <p class="hint">在任务编辑里点「AI 正则」：读取分享文件名，按一句话意图生成匹配/替换正则。走 OpenAI 兼容端点（默认智谱 glm-4-flash，免费），API Key 只存本地 <code>qas_push.json</code>，不推送到青龙。</p>
+    <div class="grid g3">
+      <div>
+        <label>API 端点</label>
+        <input type="text" id="aiUrl" placeholder="https://open.bigmodel.cn/api/paas/v4/chat/completions">
+      </div>
+      <div>
+        <label>API Key</label>
+        <input type="password" id="aiKey" placeholder="服务商控制台获取">
+      </div>
+      <div>
+        <label>模型</label>
+        <input type="text" id="aiModel" placeholder="glm-4-flash">
+      </div>
+    </div>
+    <div style="margin-top:12px">
+      <label>系统提示词（留空使用内置默认；一般不用改）</label>
+      <div class="toolbar" style="margin:0 0 6px">
+        <button onclick="aiPromptFillDefault()">填入默认提示词</button>
+      </div>
+      <textarea id="aiPrompt" rows="4" placeholder="留空使用内置默认：Python re 规则 + 魔法变量说明 + 只输出 JSON"></textarea>
+    </div>
+    <div class="toolbar">
+      <button class="primary" onclick="aiSaveNow()">保存 AI 配置</button>
+      <span id="aiStatus" class="status"></span>
+    </div>
+    <div style="margin-top:12px">
+      <label>常用意图（AI 正则弹窗里一键填入）</label>
+      <div id="aiIntentList"></div>
+      <div class="toolbar" style="margin:0">
+        <button onclick="aiIntentAdd()">+ 添加常用意图</button>
+      </div>
     </div>
   </div>
 
@@ -745,6 +783,9 @@ function saveQlCfg() {
   }, 400);
 }
 
+var AI_DEFAULT_URL = 'https://open.bigmodel.cn/api/paas/v4/chat/completions';
+var AI_INTENTS = [];      // 常用意图预设（存本地 qas_push.json，AI 正则弹窗一键填入）
+var AI_LAST_INTENT = '';  // 最近一次生成用过的意图（AI 正则弹窗自动预填）
 function loadQlCfg(c) {
   document.getElementById('qlBase').value = c.base || '';
   document.getElementById('qlCid').value = c.cid || '';
@@ -753,6 +794,100 @@ function loadQlCfg(c) {
   document.getElementById('qlFile').value = c.file || 'quark_config.json';
   document.getElementById('qlCron').value = c.cron || '';
   document.getElementById('qlRestart').checked = c.restart !== false;
+  document.getElementById('aiUrl').value = c.ai_url || AI_DEFAULT_URL;
+  document.getElementById('aiKey').value = c.ai_key || '';
+  document.getElementById('aiModel').value = c.ai_model || 'glm-4-flash';
+  document.getElementById('aiPrompt').value = (typeof c.ai_prompt === 'string' && c.ai_prompt.trim()) ? c.ai_prompt : '';
+  AI_INTENTS = (Array.isArray(c.ai_intents) ? c.ai_intents : [])
+    .filter(function (s) { return typeof s === 'string' && !!s.trim(); });
+  AI_LAST_INTENT = (typeof c.ai_last_intent === 'string' && c.ai_last_intent.trim()) ? c.ai_last_intent : '';
+  renderAiIntents();
+}
+
+/* ---- AI 正则助手配置（只存本地 qas_push.json，不进生成 JSON、不推青龙） ---- */
+function aiCfg() {
+  return {
+    ai_url: document.getElementById('aiUrl').value.trim() || AI_DEFAULT_URL,
+    ai_key: document.getElementById('aiKey').value.trim(),
+    ai_model: document.getElementById('aiModel').value.trim() || 'glm-4-flash',
+    ai_prompt: document.getElementById('aiPrompt').value
+  };
+}
+function aiSaveNow() {
+  fetch('/_cfg', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(aiCfg())
+  }).then(function () {
+    setStatus('aiStatus', '已保存到本地 qas_push.json', 'ok');
+  }).catch(function () {
+    setStatus('aiStatus', '保存失败', 'err');
+  });
+}
+var aiSaveTimer = null;
+function saveAiCfg() {
+  if (aiSaveTimer) clearTimeout(aiSaveTimer);
+  aiSaveTimer = setTimeout(aiSaveNow, 400);
+}
+/* 把内置默认系统提示词填入输入框，方便基于它修改（填入后随卡片防抖保存） */
+function aiPromptFillDefault() {
+  fetch('/ai/prompt').then(function (r) { return r.json(); })
+    .then(function (o) {
+      if (!o || typeof o.prompt !== 'string' || !o.prompt) throw new Error('empty');
+      document.getElementById('aiPrompt').value = o.prompt;
+      saveAiCfg();
+    })
+    .catch(function () { setStatus('aiStatus', '获取默认提示词失败', 'err'); });
+}
+
+/* ---- 常用意图预设（同样只存本地 qas_push.json；渲染文本一律 esc 转义，onclick 只传下标防注入） ---- */
+function renderAiIntents() {
+  var el = document.getElementById('aiIntentList');
+  if (!el) return;
+  if (!AI_INTENTS.length) {
+    el.innerHTML = '<span class="empty">还没有常用意图：在 AI 正则弹窗里写好规则后点「存为常用」即可。</span>';
+    return;
+  }
+  el.innerHTML = AI_INTENTS.map(function (s, i) {
+    var t = s.length > 30 ? s.slice(0, 30) + '…' : s;
+    return '<span class="preset-chip" style="display:inline-flex;align-items:center;gap:6px" title="' + esc(s) + '">'
+      + '<span onclick="aiIntentEdit(' + i + ')" style="cursor:pointer">' + esc(t) + '</span>'
+      + '<b onclick="aiIntentDel(' + i + ')" style="color:var(--danger);cursor:pointer" title="删除">×</b>'
+      + '</span>';
+  }).join('');
+}
+function aiIntentsSave() {
+  renderAiIntents();
+  fetch('/_cfg', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ai_intents: AI_INTENTS })
+  }).catch(function () {});
+}
+async function aiIntentAdd() {
+  var v = await uiPrompt('添加常用意图\n· 用一句话描述想要的规则，将出现在 AI 正则弹窗的快捷按钮里', AI_LAST_INTENT, '保存',
+    { placeholder: '例如：只要 mp4 视频，去掉资源组前缀，改名保留季数集数', rows: 3 });
+  if (v == null) return;
+  v = String(v).trim();
+  if (!v || AI_INTENTS.indexOf(v) >= 0) return;
+  AI_INTENTS.push(v);
+  aiIntentsSave();
+}
+async function aiIntentEdit(i) {
+  if (i < 0 || i >= AI_INTENTS.length) return;
+  var v = await uiPrompt('编辑常用意图', AI_INTENTS[i], '保存',
+    { placeholder: '一句话描述想要的规则', rows: 3 });
+  if (v == null) return;
+  v = String(v).trim();
+  if (!v) return;
+  AI_INTENTS[i] = v;
+  aiIntentsSave();
+}
+async function aiIntentDel(i) {
+  if (i < 0 || i >= AI_INTENTS.length) return;
+  if (!(await uiConfirm('删除这条常用意图？\n' + AI_INTENTS[i]))) return;
+  AI_INTENTS.splice(i, 1);
+  aiIntentsSave();
 }
 
 /* ============================================================
@@ -1675,6 +1810,7 @@ function taskRowHtml(i, t) {
         + 'oninput="updTask(' + i + ',\'savepath\',this.value)">'
         + '</div></div>';
       main += '<div class="frow" title="匹配表达式留空则转存全部文件；输入 $ 可联想选择魔法预设"><label>保存规则</label><div class="fbody">'
+        + '<button type="button" class="mini" style="flex:0 0 auto" onclick="aiRegexTask(' + i + ')" title="AI 生成正则：读取分享文件名，按一句话意图生成匹配/替换表达式">AI 正则</button>'
         + '<button type="button" class="mini" style="flex:0 0 auto" onclick="previewTask(' + i + ')" title="预览正则处理效果：显示分享文件、命中与改名结果">正则处理</button>'
         + '<input type="text" list="magicRegex" value="' + esc(t.pattern) + '" placeholder="匹配表达式" '
         + 'oninput="updTask(' + i + ',\'pattern\',this.value)">'
@@ -2479,14 +2615,17 @@ function cfmShow(msg, isAlert, okText) {
 }
 function uiAlert(msg) { return cfmShow(msg, true); }
 function uiConfirm(msg, okText) { return cfmShow(msg, false, okText); }
-function uiPrompt(msg, initial) {
+var CFM_JSON_PH = '{"taskname":"剧集名","shareurl":"https://pan.quark.cn/s/xxxx","savepath":"/影视/剧集名"}';
+function uiPrompt(msg, initial, okText, opts) {
   cfmIsPrompt = true;
   var mask = document.getElementById('cfmMask');
   var inp = document.getElementById('cfmInput');
   cfmRender(msg, false);
-  document.getElementById('cfmOk').textContent = '导入';
+  document.getElementById('cfmOk').textContent = okText || '导入';
   inp.style.display = 'block';
   inp.value = initial || '';
+  inp.placeholder = (opts && opts.placeholder) || CFM_JSON_PH;
+  inp.rows = (opts && opts.rows) || 7;
   mask.classList.remove('cfm-alert');
   mask.classList.add('open');
   setTimeout(function () { inp.focus(); }, 60);
@@ -2801,7 +2940,9 @@ async function runTask(i) {
 /* ============================================================
    任务预览：真实分享文件列表 + 正则命中/改名结果
    ============================================================ */
+var pvAiOverride = null; // AI 仅预览的临时正则覆盖 { i, pattern, replace }；不写入任务字段
 async function previewTask(i) {
+  pvAiOverride = null; // 普通预览入口：清掉 AI 仅预览的临时覆盖
   await pvFetch(i, '');
 }
 
@@ -2822,10 +2963,17 @@ async function pvFetch(i, fid) {
     var mrOut = {};
     Object.keys(PRESETS).forEach(function (k) { mrOut[k] = PRESETS[k]; });
     Object.keys(state.magic_regex || {}).forEach(function (k) { mrOut[k] = state.magic_regex[k]; });
+    var task = t;
+    if (pvAiOverride && pvAiOverride.i === i) {
+      task = {};
+      for (var k in t) task[k] = t[k];
+      task.pattern = pvAiOverride.pattern;
+      task.replace = pvAiOverride.replace;
+    }
     var body = {
       shareurl: t.shareurl,
       cookie: ck,
-      task: t,
+      task: task,
       magic_regex: mrOut
     };
     if (fid) body.fid = fid;
@@ -2930,7 +3078,191 @@ function renderPreview(r, i) {
   });
   h += '</tbody></table>';
   h += '<div class="mb-hint" style="margin-top:10px">命中才会转存；改名按“正则匹配 → 正则替换”执行；“跳过”为保存目录已有同名文件；{I} 序号占位需运行时生成，预览中显示为占位符。</div>';
+  if (pvAiOverride && pvAiOverride.i === i) {
+    h += '<div class="pv-warn" style="margin-top:8px">当前预览用的是 AI 生成的正则（尚未写入任务）</div>'
+      + '<div class="toolbar" style="margin:8px 0 0">'
+      + '<button class="primary" onclick="aiApplyOverride()">✅ 应用到任务</button>'
+      + '<button onclick="aiBackToForm()">🔄 重新生成</button>'
+      + '</div>';
+  }
   setModalBody(h);
+}
+
+/* ============================================================
+   AI 正则助手：分享文件名 + 一句话意图 → 匹配/替换正则
+   （中继 /ai/regex 转发到 OpenAI 兼容端点；key 只存本地 qas_push.json）
+   ============================================================ */
+var aiCtx = null; // { i, names, taskname, result: {pattern, replace} }
+var aiBusy = false;
+
+async function aiRegexTask(i) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  if (!t.shareurl) { await uiAlert('请先填写分享链接：AI 需要先读取分享里的文件名'); return; }
+  var cks = (state.cookies || []).map(function (s) { return String(s || '').trim(); }).filter(Boolean);
+  var ck = '';
+  for (var j = 0; j < cks.length; j++) {
+    if (cks[j].indexOf('__uid') >= 0) { ck = cks[j]; break; }
+  }
+  if (!ck) ck = cks[0] || '';
+  if (!ck) { await uiAlert('请先填写账号 Cookie（读取分享文件名需要）'); return; }
+  openModal('AI 正则助手',
+    '<div class="res-hero info"><span class="big">⏳</span>正在读取分享文件名…</div>',
+    t.taskname || '未命名');
+  try {
+    // 只为拿文件名：pattern/replace 置空，避免旧正则无法编译挡住列表读取
+    var body = {
+      shareurl: t.shareurl,
+      cookie: ck,
+      task: { taskname: t.taskname || '', savepath: t.savepath || '', pattern: '', replace: '' },
+      magic_regex: {}
+    };
+    var res = await fetch('/quark/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    var r = await res.json();
+    if (!r.ok) {
+      setModalBody('<div class="res-hero err"><span class="big">⚠️</span>' + esc(r.message || '读取分享文件名失败') + '</div>');
+      return;
+    }
+    var names = (r.list || []).map(function (f) { return String(f.name || ''); }).filter(Boolean);
+    if (!names.length) {
+      setModalBody('<div class="res-hero err"><span class="big">⚠️</span>分享里没有文件名可供 AI 分析</div>');
+      return;
+    }
+    aiCtx = { i: i, names: names, taskname: t.taskname || '', result: null };
+    setModalBody(aiFormHtml());
+  } catch (e) {
+    setModalBody('<div class="res-hero err"><span class="big">⚠️</span>读取分享文件名失败：' + esc(String(e.message || e)) + '</div>');
+  }
+}
+
+function aiFormHtml() {
+  var chips = AI_INTENTS.length
+    ? '<div style="margin:6px 0"><label>常用意图（点一下填入，可再改）</label>'
+      + AI_INTENTS.map(function (s, i) {
+          return '<span class="preset-chip" onclick="aiIntentPick(' + i + ')" title="' + esc(s) + '">' + esc(s) + '</span>';
+        }).join('') + '</div>'
+    : '';
+  return '<div class="mb-hint">已读取 <b>' + aiCtx.names.length + '</b> 个分享文件名，将连同下面的意图一起交给 AI。</div>'
+    + chips
+    + '<textarea id="aiIntent" rows="3" style="width:100%;margin:8px 0" placeholder="一句话描述想要的规则，例如：只要 mp4 视频，去掉资源组前缀，改名保留季数集数">' + esc(aiCtx.intent || AI_LAST_INTENT) + '</textarea>'
+    + '<div class="toolbar" style="margin:0">'
+    + '<button class="primary" id="aiGenBtn" onclick="aiGenerate()">生成正则</button>'
+    + '<button onclick="aiIntentSaveCur()">存为常用</button>'
+    + '<button onclick="aiRegexTask(' + aiCtx.i + ')">重新读取</button>'
+    + '</div>'
+    + '<div id="aiResult"></div>';
+}
+function aiIntentPick(i) {
+  if (i < 0 || i >= AI_INTENTS.length) return;
+  var el = document.getElementById('aiIntent');
+  if (el) { el.value = AI_INTENTS[i]; el.focus(); }
+}
+async function aiIntentSaveCur() {
+  var el = document.getElementById('aiIntent');
+  var v = String((el || {}).value || '').trim();
+  var box = document.getElementById('aiResult');
+  if (!v) { await uiAlert('请先写好一句话规则，再存为常用'); return; }
+  if (AI_INTENTS.indexOf(v) >= 0) {
+    if (box) box.innerHTML = '<div class="pv-warn">这条意图已经在常用列表里</div>';
+    return;
+  }
+  AI_INTENTS.push(v);
+  aiIntentsSave();
+  if (box) box.innerHTML = '<div class="pv-warn">已存为常用意图：下次打开弹窗点一下即可填入</div>';
+}
+
+async function aiGenerate() {
+  if (!aiCtx || aiBusy) return;
+  var box = document.getElementById('aiResult');
+  var btn = document.getElementById('aiGenBtn');
+  var intent = String((document.getElementById('aiIntent') || {}).value || '').trim();
+  if (!intent) {
+    if (box) box.innerHTML = '<div class="pv-warn">请先用一句话描述想要的规则</div>';
+    return;
+  }
+  // 记住本次意图：下次打开弹窗自动预填（只存本地，不阻塞生成）
+  AI_LAST_INTENT = intent;
+  fetch('/_cfg', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ai_last_intent: intent })
+  }).catch(function () {});
+  aiBusy = true;
+  if (btn) btn.disabled = true;
+  if (box) box.innerHTML = '<div class="res-hero info"><span class="big">⏳</span>AI 生成中，通常需要几秒…</div>';
+  try {
+    var res = await fetch('/ai/regex', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ names: aiCtx.names, intent: intent, taskname: aiCtx.taskname })
+    });
+    var r = await res.json();
+    if (!r.ok) {
+      if (box) box.innerHTML = '<div class="pv-warn">' + esc(r.message || '生成失败') + '</div>';
+      return;
+    }
+    aiCtx.result = { pattern: r.pattern || '', replace: r.replace || '' };
+    if (box) box.innerHTML = aiResultHtml();
+  } catch (e) {
+    if (box) box.innerHTML = '<div class="pv-warn">请求失败：' + esc(String(e.message || e)) + '</div>';
+  } finally {
+    aiBusy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+function aiResultHtml() {
+  var r = aiCtx.result;
+  return '<div class="pv-rule" style="margin-top:10px">'
+    + '<div><span class="pv-k">匹配表达式</span><span class="pv-badge">' + esc(r.pattern) + '</span></div>'
+    + '<div><span class="pv-k">替换表达式</span><span class="pv-badge">' + (r.replace ? esc(r.replace) : '（空 · 不改名）') + '</span></div>'
+    + '</div>'
+    + '<div class="toolbar" style="margin:10px 0 0">'
+    + '<button class="primary" onclick="aiApply(' + aiCtx.i + ')">应用并预览</button>'
+    + '<button onclick="aiPreviewOnly()">仅预览</button>'
+    + '<button onclick="aiGenerate()">重新生成</button>'
+    + '</div>'
+    + '<div class="mb-hint" style="margin-top:8px">「应用并预览」直接写入任务；「仅预览」先看效果不写入任务，满意再应用。</div>';
+}
+
+async function aiApply(i) {
+  if (!aiCtx || !aiCtx.result) return;
+  pvAiOverride = null;
+  updTask(i, 'pattern', aiCtx.result.pattern);
+  updTask(i, 'replace', aiCtx.result.replace);
+  renderTasks();
+  closeModal();
+  await previewTask(i);
+}
+
+/* 仅预览：用 AI 结果临时覆盖正则打开任务预览，不写入任务字段 */
+async function aiPreviewOnly() {
+  if (!aiCtx || !aiCtx.result) return;
+  var el = document.getElementById('aiIntent');
+  if (el) aiCtx.intent = String(el.value || '').trim() || aiCtx.intent || '';
+  pvAiOverride = { i: aiCtx.i, pattern: aiCtx.result.pattern, replace: aiCtx.result.replace || '' };
+  await pvFetch(aiCtx.i, '');
+}
+/* 预览工具条：把本次预览所用的 AI 正则应用到任务 */
+async function aiApplyOverride() {
+  if (!pvAiOverride) return;
+  var o = pvAiOverride;
+  updTask(o.i, 'pattern', o.pattern);
+  updTask(o.i, 'replace', o.replace);
+  pvAiOverride = null;
+  renderTasks();
+  closeModal();
+  await previewTask(o.i);
+}
+/* 预览工具条：带着当前意图回 AI 弹窗重新生成 */
+function aiBackToForm() {
+  if (!aiCtx) return;
+  pvAiOverride = null;
+  openModal('AI 正则助手', aiFormHtml(), aiCtx.taskname || '未命名');
 }
 
 /* ============================================================
@@ -3086,6 +3418,10 @@ function renderAll() {
     if (el) el.addEventListener('input', saveQlCfg);
   });
   document.getElementById('qlRestart').addEventListener('change', saveQlCfg);
+  ['aiUrl', 'aiKey', 'aiModel', 'aiPrompt'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('input', saveAiCfg);
+  });
 
   // 输出随表单变化
   document.getElementById('signNotify').addEventListener('change', syncOutput);
