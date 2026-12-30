@@ -17,6 +17,23 @@ qas_relay.py 中继逻辑自检（离线，无需网络/青龙）
     R4  服务端不返回 full_path：回退用分享链接里的路径段构造面包屑
     R5  进入子目录（fid 参数）：列出该目录内容、面包屑含新层级、
         link_fid 不变
+    R6  改名结果与保存目录已有文件重名（exists 标记、忽略扩展名模式；
+        新增 exists_full 含完整文件名，页面展示用）
+
+函数层补充（V 组）——quark_preview 用户可感知错误路径：
+    链接缺 pwd_id、cookie 为空、stoken 获取失败、分享详情接口失败、
+    非法正则、分页拉全
+
+端口绑定补充（B 组）——双中继并存问题回归：
+    端口被占时 bind 失败自动换下一个候选端口；同端口重复 bind 被拒绝
+    （allow_reuse_address 已关闭）；候选端口全被占时返回 None
+
+HTTP 层补充（E/C/F/X/H 组）——真实本地端口起停服务器（冒烟即内含）：
+    E  探活端点 /_alive、/_ping、/_bye、404、首页 /
+    C  配置读写 /_cfg（临时文件，绝不触碰真实 qas_push.json）
+    F  本地文件 /_qlfiles、/_qlfile（含路径穿越拦截、二进制、编码错误）
+    X  青龙代理 /ql/*（头校验、透传、上游不可达、上游错误状态透传）
+    H  POST /quark/preview 的 HTTP 状态码与错误信息
 """
 import json
 import os
@@ -170,12 +187,478 @@ def case_r5_enter_subdir():
     check("link_fid 仍是链接目录", r.get("link_fid") == L2, str(r.get("link_fid")))
 
 
+# ============================================================
+# 函数层补充用例：quark_preview 错误路径 + 重名标记
+# ============================================================
+TASK_PLAIN = {"taskname": "剧", "pattern": "", "replace": "", "savepath": "/"}
+
+
+def case_r6_exists_flag():
+    print("[R6] 改名结果与保存目录已有文件重名：exists 标记")
+    install_fake({L2: (FILES, FULL_PATH)}, ["剧.S01E01.mp4"])
+    r = qas_relay.quark_preview("__uid=1", SHARE_URL, TASK_TVM, TVM)
+    m = [f for f in (r.get("list") or []) if f.get("match")]
+    check("改名后重名：exists 给出已存在的文件名",
+          r.get("ok") and m and m[0].get("exists") == "剧.S01E01.mp4",
+          json.dumps(m, ensure_ascii=False))
+    check("非忽略扩展名模式：exists_full 与完整文件名一致",
+          m and m[0].get("exists_full") == "剧.S01E01.mp4",
+          json.dumps(m, ensure_ascii=False))
+    # 忽略扩展名模式：目录里已有不同扩展名的同名文件也算重名
+    # （注：已存在文件本身无扩展名时 splitext 取不到主干、无法匹配，
+    #   这是上游 MagicRename.is_exists 的固有行为，中继如实移植，不另立预期）
+    install_fake({L2: (FILES, FULL_PATH)}, ["剧.S01E01.mkv"])
+    task = dict(TASK_TVM, ignore_extension=True)
+    r = qas_relay.quark_preview("__uid=1", SHARE_URL, task, TVM)
+    m = [f for f in (r.get("list") or []) if f.get("match")]
+    check("ignore_extension：不同扩展名的同名文件也标记重名",
+          # 注：ignore_ext 模式下 exists 值是去扩展名后的主干（上游
+          # MagicRename.is_exists 同样返回 splitext 后的名字，中继如实移植）
+          r.get("ok") and m and m[0].get("exists") == "剧.S01E01",
+          json.dumps(m, ensure_ascii=False))
+    check("ignore_extension：exists_full 含完整文件名（含扩展名）",
+          m and m[0].get("exists_full") == "剧.S01E01.mkv",
+          json.dumps(m, ensure_ascii=False))
+    # 不重名时不应有 exists 字段
+    install_fake({L2: (FILES, FULL_PATH)}, ["别的.mp4"])
+    r = qas_relay.quark_preview("__uid=1", SHARE_URL, TASK_TVM, TVM)
+    m = [f for f in (r.get("list") or []) if f.get("match")]
+    check("不重名时无 exists 字段",
+          r.get("ok") and m and "exists" not in m[0],
+          json.dumps(m, ensure_ascii=False))
+    check("不重名时无 exists_full 字段",
+          r.get("ok") and m and "exists_full" not in m[0],
+          json.dumps(m, ensure_ascii=False))
+
+
+def case_v_preview_errors():
+    print("[V] quark_preview 错误路径（不崩、提示可读）")
+    r = qas_relay.quark_preview("ck", "https://pan.quark.cn/s/", TASK_PLAIN, {})
+    check("链接里提取不到 pwd_id：明确报错",
+          r.get("ok") is False and "pwd_id" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+    r = qas_relay.quark_preview("", SHARE_URL, TASK_PLAIN, {})
+    check("cookie 为空：明确报错",
+          r.get("ok") is False and "cookie" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+
+    # 获取 stoken 失败（分享失效）
+    qas_relay.quark_request = lambda *a, **k: {"status": 404, "message": "分享不存在"}
+    r = qas_relay.quark_preview("ck", SHARE_URL, TASK_PLAIN, {})
+    check("stoken 获取失败：透传上游 message",
+          r.get("ok") is False and "分享不存在" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+    qas_relay.quark_request = lambda *a, **k: {"status": 404}
+    r = qas_relay.quark_preview("ck", SHARE_URL, TASK_PLAIN, {})
+    check("stoken 失败且上游无 message：用兜底提示",
+          r.get("ok") is False and "获取分享失败" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+
+    # 分享详情接口失败
+    def _token_then(fail_obj):
+        def fake(cookie, method, url, params=None, data=None):
+            if URL_TOKEN in url:
+                return {"status": 200, "data": {"stoken": "tok"}}
+            return fail_obj
+        qas_relay.quark_request = fake
+
+    _token_then({"code": 429, "message": "请求太频繁"})
+    r = qas_relay.quark_preview("ck", SHARE_URL, TASK_PLAIN, {})
+    check("分享详情失败：透传上游 message",
+          r.get("ok") is False and "请求太频繁" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+    _token_then({"code": 500})
+    r = qas_relay.quark_preview("ck", SHARE_URL, TASK_PLAIN, {})
+    check("分享详情失败且上游无 message：用兜底提示",
+          r.get("ok") is False and "获取分享内容失败" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+
+    # 非法正则（pattern / update_subdir）
+    install_fake({L2: (FILES, FULL_PATH)})
+    r = qas_relay.quark_preview("ck", SHARE_URL, {"pattern": "(", "replace": "x"}, {})
+    check("非法 pattern：提示正则无法编译",
+          r.get("ok") is False and "正则无法编译" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+    r = qas_relay.quark_preview("ck", SHARE_URL, dict(TASK_PLAIN, update_subdir="["), {})
+    check("非法 update_subdir：提示正则无法编译",
+          r.get("ok") is False and "正则无法编译" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+
+    # 分页拉全：_total=3，一页只给 2 条，需翻页
+    pages = []
+
+    def paged_fake(cookie, method, url, params=None, data=None):
+        params = dict(params or {})
+        if URL_TOKEN in url:
+            return {"status": 200, "data": {"stoken": "tok"}}
+        if URL_DETAIL in url:
+            page = int(params.get("_page", 1))
+            pages.append(page)
+            lst = ([{"fid": "p1", "file_name": "1.mp4"}, {"fid": "p2", "file_name": "2.mp4"}]
+                   if page == 1 else [{"fid": "p3", "file_name": "3.mp4"}])
+            return {"code": 0, "metadata": {"_total": 3}, "data": {"list": lst}}
+        return {"code": -1}  # path_list 等其他接口失败不影响预览
+
+    qas_relay.quark_request = paged_fake
+    r = qas_relay.quark_preview("ck", SHARE_URL, TASK_PLAIN, {})
+    check("分页拉全：合并 3 个文件",
+          r.get("ok") and r.get("total") == 3 and len(r.get("list") or []) == 3,
+          json.dumps(r.get("list") if r.get("ok") else r, ensure_ascii=False))
+    check("分页按 _page 1→2 请求", pages[:2] == [1, 2], str(pages))
+
+
+# ============================================================
+# 端口绑定补充用例：双中继并存问题回归（问题1）
+# ============================================================
+import socket                                # noqa: E402
+from socketserver import TCPServer           # noqa: E402
+
+
+def _free_ports(n):
+    """取 n 个当前空闲端口（bind 0 后立即释放，存在极小的竞争窗口）"""
+    ports = []
+    for _ in range(n):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.bind(("127.0.0.1", 0))
+        ports.append(s.getsockname()[1])
+        s.close()
+    return ports
+
+
+def case_b_bind_conflict():
+    print("[B] 端口被占：bind 失败换端口（双中继并存回归）")
+    p1, p2, p3 = _free_ports(3)
+    # 用普通 TCPServer（不开 SO_REUSEADDR）占住 p1，模拟已有进程监听
+    holder = TCPServer(("127.0.0.1", p1), None)
+    old_start, old_max = qas_relay.START_PORT, qas_relay.MAX_TRIES
+    qas_relay.START_PORT, qas_relay.MAX_TRIES = p1, 3
+    try:
+        srv, port = qas_relay.make_server()
+        check("首个候选端口被占 → 换绑下一个候选端口",
+              srv is not None and port == p2, str((port, p1, p2)))
+        if srv:
+            srv.server_close()
+
+        # 同端口第二个中继必须 bind 失败（allow_reuse_address 已关闭，
+        # 不再出现 Windows 下 SO_REUSEADDR 双进程并存同端口的假象）
+        dup_ok = False
+        dup = None
+        try:
+            dup = qas_relay.RelayServer(("127.0.0.1", p1), qas_relay.Handler)
+        except OSError:
+            dup_ok = True
+        if dup:
+            dup.server_close()
+        check("同端口重复 bind 被拒绝（不再双中继并存）", dup_ok)
+
+        # 候选端口全部被占 → 返回 None（上层可提示启动失败）
+        h2 = TCPServer(("127.0.0.1", p2), None)
+        h3 = TCPServer(("127.0.0.1", p3), None)
+        try:
+            srv, port = qas_relay.make_server()
+            check("候选端口全被占 → 返回 None（启动失败可提示）", srv is None,
+                  str((srv, port)))
+        finally:
+            h2.server_close()
+            h3.server_close()
+    finally:
+        holder.server_close()
+        qas_relay.START_PORT, qas_relay.MAX_TRIES = old_start, old_max
+
+
+# ============================================================
+# HTTP 层补充用例：真实本地端口起停服务器（端口由系统分配，避免冲突；
+# 用完即 shutdown+server_close，兼作真实服务器冒烟测试）
+# ============================================================
+import io                                                            # noqa: E402
+import shutil                                                        # noqa: E402
+import tempfile                                                      # noqa: E402
+import threading                                                     # noqa: E402
+import urllib.error                                                  # noqa: E402
+import urllib.request                                                # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+
+
+def _req(url, method="GET", data=None, headers=None, timeout=10):
+    """发 HTTP 请求，返回 (状态码, 响应体字节)；4xx/5xx 也正常返回而不抛异常"""
+    h = {"Connection": "close"}
+    h.update(headers or {})
+    req = urllib.request.Request(url, data=data, method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+class _FakeQL(BaseHTTPRequestHandler):
+    """假青龙上游：/open/* 回显请求信息；/open/status404 返回 404"""
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _reply(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path.startswith("/open/status404"):
+            self._reply(404, {"code": 404, "message": "脚本不存在"})
+        else:
+            self._reply(200, {"code": 200, "method": "GET", "path": self.path,
+                              "auth": self.headers.get("Authorization")})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n else b""
+        self._reply(200, {"code": 200, "method": "POST", "path": self.path,
+                          "body": raw.decode("utf-8", "replace"),
+                          "auth": self.headers.get("Authorization")})
+
+
+def case_e_basic(relay_url):
+    print("[E] 基础端点：/_alive、/_ping、/_bye、404、首页")
+    code, body = _req(relay_url + "_alive")
+    check("/_alive 返回 200 且内容为 qasrelay", code == 200 and body == b"qasrelay",
+          str((code, body)))
+    code, body = _req(relay_url + "_ping")
+    check("/_ping 返回 204 无内容", code == 204 and body == b"", str((code, body)))
+    code, body = _req(relay_url + "_bye")
+    check("/_bye 返回 204", code == 204, str(code))
+    code, body = _req(relay_url + "not-exist")
+    check("未知路径返回 404", code == 404, str(code))
+    if os.path.exists(qas_relay.PAGE):
+        code, body = _req(relay_url)
+        check("首页 / 返回 200 HTML", code == 200 and body.lstrip()[:1] == b"<",
+              str(code))
+        code, _ = _req(relay_url + "index.html")
+        check("/index.html 同样返回 200", code == 200, str(code))
+
+
+def case_c_cfg(tmpdir, relay_url):
+    print("[C] 配置读写 /_cfg（临时文件，不触碰真实 qas_push.json）")
+    old_cfg = qas_relay.CFG_FILE
+    qas_relay.CFG_FILE = os.path.join(tmpdir, "qas_push.json")
+    try:
+        code, body = _req(relay_url + "_cfg")
+        cfg = json.loads(body)
+        check("无配置文件时 GET 返回 200 + 默认值",
+              code == 200 and cfg.get("base") == ""
+              and cfg.get("path") == "quark-auto-save-ql"
+              and cfg.get("restart") is True,
+              json.dumps(cfg, ensure_ascii=False))
+        code, body = _req(relay_url + "_cfg", method="POST",
+                          data=json.dumps({"base": "http://127.0.0.1:5700",
+                                           "cid": "test-cid", "cs": "test-cs"})
+                          .encode("utf-8"))
+        check("POST 保存成功返回 ok:true",
+              code == 200 and json.loads(body).get("ok") is True,
+              str((code, body)))
+        with open(qas_relay.CFG_FILE, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        check("配置已写入临时文件且补齐默认字段",
+              saved.get("base") == "http://127.0.0.1:5700"
+              and saved.get("path") == "quark-auto-save-ql",
+              json.dumps(saved, ensure_ascii=False))
+        code, body = _req(relay_url + "_cfg")
+        cfg = json.loads(body)
+        check("GET 读回刚保存的值", cfg.get("base") == "http://127.0.0.1:5700",
+              json.dumps(cfg, ensure_ascii=False))
+        code, body = _req(relay_url + "_cfg", method="POST", data=b"{not-json")
+        check("POST 非法 JSON → 400 + message",
+              code == 400 and json.loads(body).get("ok") is False
+              and json.loads(body).get("message"),
+              str((code, body)))
+        with open(qas_relay.CFG_FILE, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        code, body = _req(relay_url + "_cfg")
+        check("配置文件损坏时 GET 回退默认值不崩",
+              code == 200 and json.loads(body).get("base") == "", str(code))
+    finally:
+        qas_relay.CFG_FILE = old_cfg
+
+
+def case_f_local_files(tmpdir, relay_url):
+    print("[F] 本地文件端点：/_qlfiles、/_qlfile")
+    old_dir = qas_relay.QL_DIR
+    ql = os.path.join(tmpdir, "qlrun")
+    os.makedirs(os.path.join(ql, "sub"))
+    os.makedirs(os.path.join(ql, "__pycache__"))
+    with open(os.path.join(ql, "a.py"), "w", encoding="utf-8") as f:
+        f.write("print(1)\n")
+    with open(os.path.join(ql, "sub", "c.txt"), "w", encoding="utf-8") as f:
+        f.write("hello")
+    with open(os.path.join(ql, "b.pyc"), "wb") as f:
+        f.write(b"\x00\x01")          # 二进制后缀：列出但标记、网页不可读
+    with open(os.path.join(ql, "sub", "bad.dat"), "wb") as f:
+        f.write(b"\xff\xfe\x00")      # 非 UTF-8 文本：读取应报 500
+    with open(os.path.join(ql, "__pycache__", "x.py"), "w", encoding="utf-8") as f:
+        f.write("skip")
+    qas_relay.QL_DIR = ql
+    try:
+        code, body = _req(relay_url + "_qlfiles")
+        files = json.loads(body)
+        ps = set(f.get("p") for f in files)
+        check("GET /_qlfiles 返回 200 文件列表",
+              code == 200 and ps == {"a.py", "b.pyc", "sub/c.txt", "sub/bad.dat"},
+              str(sorted(ps)))
+        a = next(f for f in files if f["p"] == "a.py")
+        check("文本文件带 sha256（64 位）", len(a.get("sha256", "")) == 64, str(a))
+        b = next(f for f in files if f["p"] == "b.pyc")
+        check("二进制后缀标记 binary 且跳过 sha256",
+              b.get("binary") is True and not b.get("sha256"), str(b))
+        code, body = _req(relay_url + "_qlfile?p=a.py")
+        check("读取文本文件 200", code == 200 and body == b"print(1)\n", str((code, body)))
+        code, body = _req(relay_url + "_qlfile?p=sub%2Fc.txt")
+        check("子目录文件可读", code == 200 and body == b"hello", str(code))
+        code, body = _req(relay_url + "_qlfile?p=nope.py")
+        check("不存在的文件返回 404", code == 404, str((code, body)))
+        code, body = _req(relay_url + "_qlfile?p=..%2Fa.py")
+        check("路径穿越（../）被拦截返回 404", code == 404, str((code, body)))
+        code, body = _req(relay_url + "_qlfile?p=..%5C..%5Cqas_push.json")
+        check("反斜杠路径穿越同样被拦截", code == 404, str((code, body)))
+        code, body = _req(relay_url + "_qlfile?p=b.pyc")
+        check("二进制文件网页读取返回 415", code == 415, str((code, body)))
+        code, body = _req(relay_url + "_qlfile?p=sub%2Fbad.dat")
+        check("非 UTF-8 文件读取失败返回 500 且带提示",
+              code == 500 and "读取失败" in body.decode("utf-8", "replace"),
+              str((code, body)))
+        qas_relay.QL_DIR = os.path.join(tmpdir, "qlrun_missing")
+        code, body = _req(relay_url + "_qlfiles")
+        o = json.loads(body)
+        check("运行体目录缺失 → 500 + 明确提示",
+              code == 500 and o.get("ok") is False and "运行体" in o.get("message", ""),
+              str((code, body)))
+    finally:
+        qas_relay.QL_DIR = old_dir
+
+
+def case_x_proxy(relay_url, ql_url):
+    print("[X] 青龙代理 /ql/*")
+    code, body = _req(relay_url + "ql/auth/token", headers={"X-QL-Base": ql_url})
+    o = json.loads(body)
+    check("GET 转发到 {base}/open/*", code == 200 and o.get("path") == "/open/auth/token",
+          str((code, o)))
+    code, body = _req(relay_url + "ql/scripts/detail?id=5", headers={"X-QL-Base": ql_url})
+    o = json.loads(body)
+    check("查询串透传", code == 200 and o.get("path") == "/open/scripts/detail?id=5", str(o))
+    code, body = _req(relay_url + "ql/crons", method="POST",
+                      data=b'{"name":"job"}',
+                      headers={"X-QL-Base": ql_url, "Content-Type": "application/json",
+                               "Authorization": "Bearer tok123"})
+    o = json.loads(body)
+    check("POST 转发并透传请求体", code == 200 and o.get("body") == '{"name":"job"}', str(o))
+    check("Authorization 凭据头透传", o.get("auth") == "Bearer tok123", str(o))
+    code, body = _req(relay_url + "ql/auth/token")
+    o = json.loads(body)
+    check("缺 X-QL-Base → 400 + 明确提示",
+          code == 400 and "X-QL-Base" in o.get("message", ""), str((code, o)))
+    code, body = _req(relay_url + "ql/scripts/download")
+    o = json.loads(body)
+    check("缺 X-QL-Base 的 POST 同样 400", code == 400, str(code))
+    code, body = _req(relay_url + "ql/status404", headers={"X-QL-Base": ql_url})
+    o = json.loads(body)
+    check("上游 404 状态码与响应体透传",
+          code == 404 and o.get("code") == 404 and o.get("message") == "脚本不存在",
+          str((code, o)))
+    code, body = _req(relay_url + "ql/auth/token", headers={"X-QL-Base": "http://127.0.0.1:1"})
+    o = json.loads(body)
+    check("上游不可达 → 502 + 明确提示",
+          code == 502 and o.get("code") == 502 and "青龙" in o.get("message", ""),
+          str((code, o)))
+
+
+def case_h_preview_http(relay_url):
+    print("[H] POST /quark/preview HTTP 层")
+    code, body = _req(relay_url + "quark/preview", method="POST", data=b"{bad json")
+    o = json.loads(body)
+    check("请求体非法 JSON → 400 + ok:false + 提示",
+          code == 400 and o.get("ok") is False and o.get("message"), str((code, o)))
+    code, body = _req(relay_url + "quark/preview", method="POST", data=b'["not","dict"]')
+    o = json.loads(body)
+    check("请求体是数组：按空参处理 → 200 + 业务错误提示",
+          code == 200 and o.get("ok") is False and o.get("message"), str((code, o)))
+
+    qas_relay.quark_request = lambda *a, **k: (_ for _ in ()).throw(
+        RuntimeError("connection timed out"))
+    code, body = _req(relay_url + "quark/preview", method="POST",
+                      data=json.dumps({"cookie": "ck", "shareurl": SHARE_URL})
+                      .encode("utf-8"))
+    o = json.loads(body)
+    check("夸克接口抛异常 → 502 + 请求夸克接口失败",
+          code == 502 and o.get("ok") is False
+          and "请求夸克接口失败" in o.get("message", ""), str((code, o)))
+
+    def _http_err(*a, **k):
+        raise urllib.error.HTTPError("https://x", 403, "Forbidden", {},
+                                     io.BytesIO(b'{"code":403,"message":"need login"}'))
+    qas_relay.quark_request = _http_err
+    code, body = _req(relay_url + "quark/preview", method="POST",
+                      data=json.dumps({"cookie": "ck", "shareurl": SHARE_URL})
+                      .encode("utf-8"))
+    o = json.loads(body)
+    check("夸克接口返回 HTTP 错误 → 502 且带状态码与响应摘要",
+          code == 502 and "HTTP 403" in o.get("message", "")
+          and "need login" in o.get("message", ""), o.get("message"))
+
+    install_fake({L2: (FILES, FULL_PATH)})
+    code, body = _req(relay_url + "quark/preview", method="POST",
+                      data=json.dumps({"cookie": "ck", "shareurl": SHARE_URL,
+                                       "task": {"taskname": "剧", "pattern": "",
+                                                "replace": ""},
+                                       "magic_regex": {}}).encode("utf-8"))
+    o = json.loads(body)
+    check("正常路径 → 200 + ok:true + 文件列表",
+          code == 200 and o.get("ok") is True and o.get("total") == 2, str((code, o)))
+
+
+def _run_http_cases():
+    """起两个本地服务器（中继 + 假青龙）跑 HTTP 层用例；finally 里彻底清理"""
+    relay = None
+    upstream = None
+    tmpdir = tempfile.mkdtemp(prefix="qas_relay_test_")
+    old_request = qas_relay.quark_request
+    try:
+        relay = ThreadingHTTPServer(("127.0.0.1", 0), qas_relay.Handler)
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        relay_url = "http://127.0.0.1:%d/" % relay.server_address[1]
+        upstream = ThreadingHTTPServer(("127.0.0.1", 0), _FakeQL)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        ql_url = "http://127.0.0.1:%d" % upstream.server_address[1]
+
+        case_e_basic(relay_url)
+        print("")
+        case_c_cfg(tmpdir, relay_url)
+        print("")
+        case_f_local_files(tmpdir, relay_url)
+        print("")
+        case_x_proxy(relay_url, ql_url)
+        print("")
+        case_h_preview_http(relay_url)
+        print("")
+    finally:
+        qas_relay.quark_request = old_request
+        for srv in (relay, upstream):
+            if srv:
+                srv.shutdown()
+                srv.server_close()
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 for case in [case_r1_defined, case_r2_undefined_warning, case_r3_link_subdir_paths,
-             case_r4_fallback_paths, case_r5_enter_subdir]:
+             case_r4_fallback_paths, case_r5_enter_subdir, case_r6_exists_flag,
+             case_v_preview_errors, case_b_bind_conflict]:
     case()
     print("")
+
+# HTTP 层用例（含真实服务器冒烟：临时端口起停，测完彻底清理）
+_run_http_cases()
 
 if failed:
     print("结果：%d 项 FAIL —— 中继改动引入回归，请先修复再发布" % failed)
     sys.exit(1)
-print("结果：全部 PASS —— quark_preview 行为与基线一致")
+print("结果：全部 PASS —— 中继端点与预览行为与基线一致")

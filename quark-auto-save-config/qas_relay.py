@@ -408,6 +408,17 @@ def quark_preview(cookie, shareurl, task, magic_regex, fid=""):
                                      bool(task.get("ignore_extension")) and not isdir)
             if exists:
                 item["exists"] = exists
+                # 问题7：ignore_extension 模式下 exists 是去扩展名主干（上游
+                # MagicRename.is_exists 的行为，保持语义不变以向后兼容）；
+                # 新增 exists_full 给出已存在文件的完整文件名（含扩展名），
+                # 页面用它展示，避免用户看到"已存在"却少了扩展名而困惑
+                full = exists
+                if bool(task.get("ignore_extension")) and not isdir:
+                    for n in dir_names:
+                        if os.path.splitext(n)[0] == exists:
+                            full = n
+                            break
+                item["exists_full"] = full
         out.append(item)
 
     rule = {
@@ -633,20 +644,33 @@ def idle_watch():
             return
 
 
+class RelayServer(ThreadingHTTPServer):
+    # 问题1：HTTPServer 默认 allow_reuse_address=1（SO_REUSEADDR），Windows 下
+    # 它允许第二个进程 bind+listen 同一端口且不报错，导致重复双击启动脚本时
+    # 双中继并存、端口扫描也探测不到占用。这里显式关闭，让端口真被占时
+    # bind 抛 OSError，从而走 make_server 的"换下一个候选端口"逻辑。
+    allow_reuse_address = False
+
+
+def make_server():
+    """从 START_PORT 起逐个尝试绑定端口；全部被占时返回 (None, None)"""
+    for i in range(MAX_TRIES):
+        port = START_PORT + i
+        try:
+            return RelayServer((HOST, port), Handler), port
+        except OSError:
+            continue
+    return None, None
+
+
 def main():
     global httpd
     if not os.path.exists(PAGE):
         print("找不到 qas_config_builder.html：" + PAGE)
         return
 
-    for i in range(MAX_TRIES):
-        port = START_PORT + i
-        try:
-            httpd = ThreadingHTTPServer((HOST, port), Handler)
-            break
-        except OSError:
-            continue
-    else:
+    httpd, port = make_server()
+    if not httpd:
         print("端口 %d~%d 都被占用，启动失败" % (START_PORT, START_PORT + MAX_TRIES - 1))
         return
 

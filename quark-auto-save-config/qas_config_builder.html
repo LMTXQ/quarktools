@@ -82,6 +82,9 @@
     color: var(--muted);
   }
   .row-head b { color: var(--text); font-size: 13px; font-weight: 600; }
+  /* 左侧文本可收缩截断（悬停 title 看全文），右侧按钮区永不换行 */
+  .row-head > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-head > *:not(:first-child) { flex: none; white-space: nowrap; }
   button {
     font-family: inherit;
     font-size: 13px;
@@ -99,7 +102,39 @@
   button.del { padding: 3px 10px; font-size: 12px; color: var(--danger); border-color: #f3c9ca; }
   button.del:hover { background: #fff1f1; border-color: var(--danger); }
   button.mini { padding: 3px 10px; font-size: 12px; }
-  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; margin-bottom: 12px; align-items: center; }
+  /* 左侧全高导航栏 */
+  .sidenav { position: fixed; left: 0; top: 0; bottom: 0; width: 192px; z-index: 60; display: flex; flex-direction: column; gap: 4px; padding: 18px 12px 14px; background: #fff; border-right: 1px solid rgba(148,163,184,.25); box-shadow: 2px 0 14px rgba(15,23,42,.05); transition: width .18s; overflow: hidden; }
+  .nav-brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px 14px; font-weight: 700; font-size: 15px; color: var(--text); white-space: nowrap; }
+  .navbtn { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: none; background: transparent; border-radius: 12px; color: var(--muted); font-size: 14px; white-space: nowrap; position: relative; text-align: left; transition: background .18s, color .18s; }
+  .navbtn:hover { background: rgba(148,163,184,.15); color: var(--text); }
+  .navbtn .navico, .nav-brand .navico { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; color: #fff; font-size: 13px; font-weight: 600; flex: none; }
+  .nav-brand .navico { background: linear-gradient(135deg,#60a5fa,#2563eb); }
+  .navbtn[data-ico="cfg"] .navico { background: linear-gradient(135deg,#34d399,#059669); }
+  .navbtn[data-ico="adv"] .navico { background: linear-gradient(135deg,#a78bfa,#7c3aed); }
+  .navbtn[data-ico="ql"] .navico { background: linear-gradient(135deg,#60a5fa,#2563eb); }
+  .navbtn.on { background: rgba(37,99,235,.10); color: var(--primary); font-weight: 600; }
+  .navbtn.on::before { content: ''; position: absolute; left: 0; top: 22%; height: 56%; width: 3px; border-radius: 2px; background: var(--primary); }
+  .nav-spacer { flex: 1; }
+  .navfold { padding: 8px 0; font-size: 12px; border-radius: 10px; color: var(--muted); background: transparent; white-space: nowrap; }
+  .navfold:hover { background: rgba(148,163,184,.15); }
+  .sidenav.folded { width: 60px; padding: 18px 10px 14px; }
+  .sidenav.folded .navbtn { padding: 9px 0; justify-content: center; }
+  .sidenav.folded .nav-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+  .sidenav.folded .navtxt { display: none; }
+  body { padding-left: 192px; }
+  body.navfolded { padding-left: 60px; }
+  /* 右下角悬浮按钮组 */
+  .fab-group { position: fixed; right: 26px; bottom: 26px; z-index: 60; display: flex; flex-direction: column; gap: 10px; }
+  .fab { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 22px; border-radius: 999px; border: none; background: var(--primary); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 8px 22px rgba(15,23,42,.30); transition: transform .18s, box-shadow .18s, opacity .18s; }
+  .fab:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(15,23,42,.35); }
+  .fab:disabled { opacity: .55; cursor: wait; transform: none; }
+  .tab-pane { display: none; }
+  .tab-pane.on { display: block; }
+  .card h2 { cursor: pointer; user-select: none; }
+  .card h2::after { content: '▾'; float: right; color: var(--muted); font-size: 12px; margin-left: 8px; }
+  .card.collapsed > *:not(h2) { display: none; }
+  .card.collapsed h2::after { content: '▸'; }
   .badge {
     display: inline-block;
     font-size: 11px;
@@ -145,9 +180,26 @@
   .modal-mask { display: none; position: fixed; inset: 0; background: rgba(15,20,30,.42); z-index: 100; }
   .modal-mask.open { display: flex; align-items: center; justify-content: center; padding: 24px; }
   .modal-box { background: var(--card); border-radius: 12px; width: 100%; max-width: 860px; max-height: 82vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(0,0,0,.22); }
-  .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-  .modal-head b { font-size: 14px; }
-  .modal-body { padding: 14px 16px; overflow: auto; font-size: 13px; }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .modal-head b { font-size: 16px; }
+  .modal-tt { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .modal-sub { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .modal-body { padding: 16px 18px; overflow: auto; font-size: 13px; }
+  /* 结果类弹窗：主消息突出（大图标+着色），详情独立面板，辅助信息降级 */
+  .res-hero { display: flex; align-items: center; gap: 10px; font-size: 15.5px; font-weight: 700; padding: 2px 0 10px; }
+  .res-hero .big { font-size: 22px; line-height: 1; }
+  .res-hero.ok { color: #0a7d43; }
+  .res-hero.err { color: #b91c1c; }
+  .res-hero.info { color: var(--text); font-weight: 600; }
+  .res-detail { border: 1px solid var(--line); background: #f8f9fb; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; margin: 6px 0; word-break: break-all; }
+  .res-foot { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  /* 过程类弹窗：步骤列表（当前步高亮，已完成打勾） */
+  .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .steps li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; color: var(--muted); font-size: 13px; }
+  .steps li .st-ico { width: 20px; text-align: center; flex: none; }
+  .steps li.done { color: #0a7d43; }
+  .steps li.cur { background: rgba(37,99,235,.08); color: var(--primary); font-weight: 600; }
+  .steps li.cur .st-ico::after { content: '…'; }
   .mb-hint { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
   /* 预览弹窗：统计徽章 + 轻量表格 */
   .pv-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
@@ -155,12 +207,17 @@
   .pv-chip.ok { color: #0a7d43; border-color: #bfe5cf; background: #f0faf4; }
   .pv-chip.warn { color: #b45309; border-color: #f6dfb8; background: #fffaf0; }
   .pv-chip.mut { color: var(--muted); background: #f7f8fa; }
+  .pv-stat { display: inline-flex; align-items: baseline; gap: 7px; padding: 6px 14px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 12px; color: var(--muted); }
+  .pv-stat b { font-size: 18px; font-weight: 700; color: var(--text); }
+  .pv-stat.ok { border-color: #bfe5cf; background: #f0faf4; } .pv-stat.ok b { color: #0a7d43; }
+  .pv-stat.warn { border-color: #f6dfb8; background: #fffaf0; } .pv-stat.warn b { color: #b45309; }
+  .pv-stat.mut { background: #f7f8fa; }
   .pv-dir { border: 1px solid var(--line); border-left: 3px solid var(--primary); border-radius: 8px; background: #f8f9fb; padding: 9px 12px; margin: 0 0 12px; }
   .pv-dir .pv-lbl { display: inline-block; color: var(--muted); font-size: 11.5px; margin-right: 10px; vertical-align: 1px; }
   .pv-dir .pv-pathv { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; word-break: break-all; }
   .pv-dir .pv-sub { color: var(--muted); font-size: 12px; margin-top: 5px; }
   .ptable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  .ptable th { position: sticky; top: 0; background: var(--card); color: var(--muted); font-size: 11.5px; font-weight: 500; text-align: left; padding: 7px 8px; border-bottom: 1.5px solid var(--line); white-space: nowrap; }
+  .ptable th { position: sticky; top: 0; background: #f1f5f9; color: var(--muted); font-size: 11.5px; font-weight: 500; text-align: left; padding: 7px 8px; border-bottom: 1.5px solid var(--line); white-space: nowrap; }
   .ptable td { border: none; border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; word-break: break-all; vertical-align: top; }
   .ptable tbody tr:nth-child(even) td { background: rgba(148, 163, 184, .07); }
   .ptable tr.dim td { color: var(--muted); }
@@ -184,11 +241,21 @@
   .pv-folder:hover { text-decoration: underline; }
   .pv-warn { background: #fff7ed; border: 1px solid #fed7aa; color: #b45309; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; margin-bottom: 10px; }
   .dim { color: var(--muted); }
-  .logpre { white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; font-size: 12px; margin: 0; }
-  /* 确认弹窗（复用弹层样式，窄一点） */
+  .logpre { white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; font-size: 12px; margin: 0; background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 10px; line-height: 1.55; }
+  /* 确认弹窗：窄卡片，顶部细色条表语义（蓝=确认 橙=仅提示 红=删除/清空），
+     标题左对齐为主问句，要点/补充灰字降级，间距收紧 */
   .cfm-box { max-width: 430px; }
-  .cfm-body { padding: 18px 16px 14px; font-size: 13.5px; white-space: pre-wrap; overflow: auto; max-height: 55vh; line-height: 1.6; }
-  .cfm-btns { display: flex; gap: 10px; justify-content: flex-end; padding: 0 16px 16px; }
+  .cfm-box::before { content: ''; display: block; height: 4px; flex: none; border-radius: 12px 12px 0 0; background: var(--primary); }
+  .cfm-box.warn::before { background: #d97706; }
+  .cfm-box.danger::before { background: var(--danger); }
+  .cfm-body { padding: 16px 18px 12px; overflow: auto; max-height: 55vh; line-height: 1.55; }
+  .cfm-title { font-size: 15px; font-weight: 700; word-break: break-all; }
+  .cfm-title.danger { color: #b91c1c; }
+  .cfm-points { list-style: none; margin: 9px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+  .cfm-points li { display: flex; gap: 8px; font-size: 12.5px; color: var(--muted); }
+  .cfm-points .pt-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--muted); flex: none; margin-top: 8px; }
+  .cfm-extra { margin-top: 9px; font-size: 12.5px; color: var(--muted); }
+  .cfm-btns { display: flex; gap: 10px; justify-content: flex-end; padding: 0 18px 16px; }
   .cfm-alert .cfm-btns { justify-content: center; }
   .cfm-alert .cfm-cancel { display: none; }
   #cfmInput { display: none; width: 100%; box-sizing: border-box; margin-top: 10px; font-family: Consolas, "Courier New", monospace; font-size: 12px; line-height: 1.5; resize: vertical; }
@@ -196,7 +263,53 @@
   .task-row .row-head { cursor: pointer; }
   .task-row > .task-body { display: none; padding-top: 4px; }
   .task-row.open > .task-body { display: block; }
+  /* 任务分组（纯显示层） */
+  .grp { margin-bottom: 2px; }
+  .grp-head { display: flex; align-items: center; gap: 8px; padding: 7px 12px; margin: 10px 0 6px; background: #f1f5f9; border-radius: 8px; cursor: pointer; user-select: none; font-size: 13px; }
+  .grp-head b { color: var(--text); }
+  .grp-arrow { margin-left: auto; color: var(--muted); font-size: 12px; }
+  /* 分组选择菜单（免手输点选） */
+  .grp-menu { position: absolute; left: 0; top: 100%; margin-top: 4px; z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(15,23,42,.18); padding: 4px; min-width: 150px; }
+  .grp-menu button { display: block; width: 100%; text-align: left; padding: 6px 10px; border: none; background: transparent; border-radius: 6px; }
+  .grp-menu button:hover { background: #eef3ff; border: none; color: var(--primary); }
+  /* 任务插件结构化编辑（与任务行折叠头同风格：无盒子、虚线分隔） */
+  .apl-wrap { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .apl-item { border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; margin-bottom: 6px; }
+  .apl-item > .apl-head { padding: 7px 0; }
+  .apl-item:last-child { margin-bottom: 0; }
+  .apl-head { display: flex; align-items: center; gap: 8px; padding: 7px 2px; cursor: pointer; user-select: none; border-bottom: 1px dashed rgba(148,163,184,.35); }
+  .apl-head b { font-size: 13px; font-weight: 600; color: var(--text); }
+  .apl-sum { color: var(--muted); font-size: 12px; }
+  .apl-sum.on { color: var(--ok); }
+  .apl-head .del { margin-left: auto; }
+  .apl-arrow { flex: none; color: var(--muted); font-size: 11px; }
+  .apl-arrow::after { content: '▸'; }
+  .apl-item.open .apl-arrow::after { content: '▾'; }
+  .apl-body { display: none; padding: 8px 0 8px 2px; }
+  .apl-item.open > .apl-body { display: grid; gap: 8px; }
+  .apl-row { display: block; font-size: 12.5px; }
+  .apl-row .apl-key { display: block; margin: 0 0 3px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .apl-row input[type="text"], .apl-row input[type="password"], .apl-row textarea { display: block; width: 100%; box-sizing: border-box; }
+  .apl-row.chk { display: flex; align-items: center; gap: 8px; }
+  .apl-row.chk label { margin: 0; color: var(--text); }
+  /* 任务插件整卡折叠（默认收起，头部留摘要） */
+  .apl-card { border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; margin: 7px 0; }
+  .apl-card-head { display: flex; align-items: center; gap: 8px; padding: 7px 2px; cursor: pointer; user-select: none; }
+  .apl-card-head b { font-size: 13px; font-weight: 600; color: var(--text); }
+  .apl-card.open > .apl-card-head { border-bottom: 1px dashed rgba(148,163,184,.35); }
+  .apl-card.open .apl-arrow::after { content: '▾'; }
+  .apl-card-body { display: none; padding: 8px 0; }
+  .apl-card.open > .apl-card-body { display: block; }
+  .apl-card .apl-wrap { border: none; padding: 0; }
   .task-summary { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  /* 定时任务管理区块 */
+  .cron-row { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .cron-row.cron-main { border-color: var(--primary); background: #f6f9ff; }
+  .cron-meta { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .cron-edit { display: none; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  .cron-edit select { flex: 0 0 auto; width: auto; } /* 覆盖全局 select 的 width:100%，按内容收缩 */
+  .cron-edit input[type=text] { flex: 1 1 200px; min-width: 160px; }
+  .cron-create { border-top: 1px dashed var(--line); margin-top: 14px; padding-top: 12px; display: none; }
   .surl { display: flex; gap: 8px; align-items: center; }
   .surl input { flex: 1; min-width: 0; }
   .surl-open { flex-shrink: 0; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; text-decoration: none; color: inherit; font-size: 12.5px; white-space: nowrap; }
@@ -214,8 +327,19 @@
   <h1>夸克自动转存 · 配置工具</h1>
   <p class="sub">编辑 <code>quark_config.json</code> 配置与运行状态，可直接推送到青龙脚本目录，也可从青龙读回。另支持：同步运行体脚本到青龙、任务正则预览、查看运行日志。凭据存在同目录 <code>qas_push.json</code>。</p>
 
+  <nav class="sidenav" id="sideNav">
+    <div class="nav-brand" title="夸克自动转存"><span class="navico">夸</span><span class="navtxt">夸克自动转存</span></div>
+    <button class="navbtn on" id="navBtnCfg" data-ico="cfg" onclick="switchTab('cfg')" title="转存配置"><span class="navico">存</span><span class="navtxt">转存配置</span></button>
+    <button class="navbtn" id="navBtnAdv" data-ico="adv" onclick="switchTab('adv')" title="进阶设置"><span class="navico">进</span><span class="navtxt">进阶设置</span></button>
+    <button class="navbtn" id="navBtnQl" data-ico="ql" onclick="switchTab('ql')" title="青龙任务"><span class="navico">龙</span><span class="navtxt">青龙任务</span></button>
+    <div class="nav-spacer"></div>
+    <button class="navfold" id="navFold" onclick="toggleNav()" title="收起/展开导航">◀ 收起</button>
+  </nav>
+
+  <!-- ========== 青龙任务页签 ========== -->
+  <div class="tab-pane" id="pane-ql">
   <!-- ========== 青龙连接 ========== -->
-  <div class="card">
+  <div class="card" id="cardQl">
     <h2>青龙面板</h2>
     <p class="hint">密钥在青龙「系统设置 → 应用设置 → 新建应用」生成，权限勾选<b>脚本管理</b>和<b>定时任务</b>。</p>
     <div class="grid g3">
@@ -262,8 +386,54 @@
     <div class="warn-box" id="qlHelp"></div>
   </div>
 
+  <!-- ========== 定时任务管理 ========== -->
+  <div class="card" id="cardCron">
+    <h2>定时任务 <span class="badge" id="cronCount">0</span></h2>
+    <p class="hint">管理本项目的青龙定时任务：改定时规则、启停、立即运行、新建主任务，无需再登录青龙面板。列表只显示带 <code>quark</code> 标签的任务（主任务按上方「任务名称」高亮）。</p>
+    <div class="toolbar">
+      <button class="primary" onclick="cronRefresh()">刷新任务列表</button>
+      <button onclick="cronCreateToggle()">新建任务</button>
+      <span id="cronStatus" class="status"></span>
+    </div>
+    <div id="cronListBox"><p class="hint">点「刷新任务列表」加载青龙上的定时任务。</p></div>
+
+    <div class="cron-create" id="cronCreateBox">
+      <div class="row-head"><span><b>新建主任务</b>（自动带 quark 标签）</span></div>
+      <div class="grid g3">
+        <div>
+          <label>任务名称</label>
+          <input type="text" id="cronNewName" placeholder="留空则取上方「任务名称」字段">
+        </div>
+        <div>
+          <label>定时表达式</label>
+          <div class="inline" style="gap:6px;flex-wrap:nowrap">
+            <input type="text" id="cronNewSchedule" placeholder="5 段 cron：分 时 日 月 周" style="flex:1;min-width:0">
+            <select id="cronNewTpl" onchange="cronTpl(-1, this.value)" title="常用模板，选中即填入左侧输入框" style="flex:0 0 auto;width:auto">
+              <option value="">模板…</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label>运行命令</label>
+          <div class="inline" style="gap:6px;flex-wrap:nowrap">
+            <input type="text" id="cronNewCommand" placeholder="task quark-auto-save-ql/quark_auto_save.py" style="flex:1;min-width:0">
+            <button class="mini" onclick="cronAutoCommand()" title="按上方「配置目录」自动推导：task <配置目录>/quark_auto_save.py">自动适配</button>
+          </div>
+        </div>
+      </div>
+      <div class="inline" style="margin-top:8px">
+        <button class="primary" onclick="cronCreate()">创建任务</button>
+      </div>
+      <p class="hint" style="margin:8px 0 0">命令留空默认 <code>task &lt;配置目录&gt;/quark_auto_save.py</code>（或点「自动适配」）；本项目任务一律从这里创建，青龙上的其他任务不会出现在上方列表。</p>
+    </div>
+  </div>
+
+  </div><!-- /pane-ql -->
+
+  <!-- ========== 转存配置页签 ========== -->
+  <div class="tab-pane on" id="pane-cfg">
   <!-- ========== 导入已有配置 ========== -->
-  <div class="card">
+  <div class="card" id="cardImport">
     <h2>导入已有配置</h2>
     <p class="hint">粘贴完整的配置 JSON（quark_config.json / 旧版 QAS_CONFIG 内容均可，自动忽略 source / crontab / webui）。</p>
     <textarea id="importBox" rows="5" placeholder='{"cookie":["..."],"tasklist":[{"taskname":"...","shareurl":"https://pan.quark.cn/s/...","savepath":"/影视"}]}'></textarea>
@@ -275,7 +445,7 @@
   </div>
 
   <!-- ========== 账号 ========== -->
-  <div class="card">
+  <div class="card" id="cardCookies">
     <h2>账号 Cookie <span class="badge" id="ckCount">0</span></h2>
     <p class="hint">第一个账号执行转存任务，其余账号仅签到领空间。需含 <code>__uid</code> 才会执行转存；含 <code>kps</code>/<code>sign</code>/<code>vcode</code> 才会签到。</p>
     <div id="ckList"></div>
@@ -286,9 +456,14 @@
   </div>
 
   <!-- ========== 任务列表 ========== -->
-  <div class="card">
+  <div class="card" id="cardTasks">
     <h2>转存任务 <span class="badge" id="tkCount">0</span></h2>
-    <p class="hint">任务默认折叠，点标题行展开编辑（再点收起）。保存路径留空表示根目录；正则匹配留空则匹配全部文件。新任务会自动继承上一个任务的保存路径（TASKNAME 处会随任务名替换）。</p>
+    <p class="hint">任务默认折叠，点标题行展开编辑（再点收起）。保存路径留空表示根目录；正则匹配留空则匹配全部文件。新任务会自动继承上一个任务的保存路径（TASKNAME 处会随任务名替换）。分组仅用于本页整理任务，不影响青龙脚本运行。</p>
+    <div class="toolbar" style="margin:0 0 4px">
+      <input type="text" id="tkSearch" placeholder="搜索：名称 / 链接 / 路径 / 分组" style="max-width:260px" oninput="taskSearchInput(this.value)">
+      <label class="chk"><input type="checkbox" id="tkGroupView" onchange="setTaskView(this.checked ? 'group' : 'flat')">按分组显示</label>
+      <span class="status" id="tkFilterCount"></span>
+    </div>
     <div id="tkList"></div>
     <div class="toolbar">
       <button onclick="addTask()">+ 添加任务</button>
@@ -296,30 +471,8 @@
     </div>
   </div>
 
-  <!-- ========== magic_regex ========== -->
-  <div class="card">
-    <h2>魔法正则 <span class="badge" id="mrCount">0</span></h2>
-    <p class="hint">在任务的「正则匹配」里填 <code>$TV</code> 这样的键名即可引用。下面是常用预设，点一下加入全局配置。</p>
-    <div id="mrPresets"></div>
-    <div id="mrList"></div>
-    <div class="toolbar">
-      <button onclick="addMagicRegex()">+ 添加自定义</button>
-    </div>
-  </div>
-
-  <!-- ========== 插件 ========== -->
-  <div class="card">
-    <h2>插件配置 <span class="badge" id="plCount">0</span></h2>
-    <p class="hint">对应 <code>plugins</code> 字段。插件文件放到 <code>quark-auto-save-ql/plugins/</code> 下，键名与文件名一致（如 <code>emby</code>）。值为 JSON 对象。</p>
-    <div id="plList"></div>
-    <div class="toolbar">
-      <button onclick="addPlugin()">+ 添加插件</button>
-      <button onclick="addPluginPreset()">+ Emby 模板</button>
-    </div>
-  </div>
-
   <!-- ========== 推送配置 ========== -->
-  <div class="card">
+  <div class="card" id="cardNotify">
     <h2>通知推送配置</h2>
     <p class="hint">对应配置文件里的 <code>push_config</code> 字段。<code>QUARK_SIGN_NOTIFY</code> 设为 false 可关闭签到通知。</p>
     <div class="grid g2">
@@ -339,7 +492,7 @@
   </div>
 
   <!-- ========== 输出 ========== -->
-  <div class="card">
+  <div class="card" id="cardOutput">
     <h2>生成的 JSON <span class="badge" id="outSize">0 B</span></h2>
     <p class="hint">这是将写入青龙 <code>quark_config.json</code> 的完整内容，推送时按原版格式缩进输出。</p>
     <textarea id="output" rows="16" readonly onclick="this.select()"></textarea>
@@ -351,18 +504,54 @@
     </div>
     <div class="warn-box" id="outHelp"></div>
   </div>
+  </div><!-- /pane-cfg -->
+
+  <!-- ========== 进阶设置页签 ========== -->
+  <div class="tab-pane" id="pane-adv">
+  <!-- ========== magic_regex ========== -->
+  <div class="card" id="cardMagic">
+    <h2>魔法正则 <span class="badge" id="mrCount">0</span></h2>
+    <p class="hint">在任务的「正则匹配」里填 <code>$TV</code> 这样的键名即可引用。下面是常用预设，点一下加入全局配置。</p>
+    <div id="mrPresets"></div>
+    <div id="mrList"></div>
+    <div class="toolbar">
+      <button onclick="addMagicRegex()">+ 添加自定义</button>
+    </div>
+  </div>
+
+  <!-- ========== 插件 ========== -->
+  <div class="card" id="cardPlugins">
+    <h2>插件配置 <span class="badge" id="plCount">0</span></h2>
+    <p class="hint">对应 <code>plugins</code> 字段。插件文件放到 <code>quark-auto-save-ql/plugins/</code> 下，键名与文件名一致（如 <code>emby</code>）。值为 JSON 对象。</p>
+    <div id="plList"></div>
+    <div class="toolbar">
+      <button onclick="addPlugin()">+ 添加插件</button>
+      <button onclick="addPluginPreset()">+ Emby 模板</button>
+    </div>
+  </div>
+
+  </div><!-- /pane-adv -->
+
+  <!-- 悬浮按钮组（任何页签/滚动位置可用） -->
+  <div class="fab-group">
+    <button class="fab" id="fabTest" onclick="fabTest()" title="测试青龙连接">＋ 连接</button>
+    <button class="fab" id="fabPull" onclick="fabPull()" title="从青龙读取配置并填入表单">⇩ 读取</button>
+    <button class="fab" id="fabRun" onclick="fabRun()" title="立即运行主任务（按「任务名称」识别）">▶ 运行</button>
+    <button class="fab" id="fabLog" onclick="fabLog()" title="查看主任务运行日志">☰ 日志</button>
+    <button class="fab" id="fabPush" onclick="fabPush()" title="推送当前配置到青龙">⇧ 推送</button>
+  </div>
 
   <!-- ========== 弹层 ========== -->
   <div id="modalMask" class="modal-mask" onclick="maskClose(event)">
     <div class="modal-box">
-      <div class="modal-head"><b id="modalTitle"></b><button onclick="closeModal()">关闭</button></div>
+      <div class="modal-head"><div class="modal-tt"><b id="modalTitle"></b><span id="modalSub" class="modal-sub"></span></div><button onclick="closeModal()">关闭</button></div>
       <div id="modalBody" class="modal-body"></div>
     </div>
   </div>
 
   <!-- ========== 确认弹窗 ========== -->
   <div id="cfmMask" class="modal-mask" onclick="if (event.target === this) cfmResolve(false)">
-    <div class="modal-box cfm-box">
+    <div class="modal-box cfm-box" id="cfmBox">
       <div class="cfm-body" id="cfmMsg"></div>
       <textarea id="cfmInput" rows="7" style="display:none" placeholder='{"taskname":"剧集名","shareurl":"https://pan.quark.cn/s/xxxx","savepath":"/影视/剧集名"}'></textarea>
       <div class="cfm-btns">
@@ -615,6 +804,413 @@ async function fetchQlFile(c, tk) {
   return JSON.stringify(raw);
 }
 
+/* ============================================================
+   定时任务管理（列表 / 改定时 / 启停 / 立即运行）
+   复用 /ql/* 透传（中继零改动）与上方 api() 封装
+   ============================================================ */
+var CRON_TEMPLATES = [
+  { label: '每 30 分钟', expr: '*/30 * * * *' },
+  { label: '每 1 小时', expr: '0 * * * *' },
+  { label: '每 2 小时', expr: '0 */2 * * *' },
+  { label: '每 4 小时', expr: '0 */4 * * *' },
+  { label: '每 6 小时', expr: '0 */6 * * *' },
+  { label: '每天 8 点', expr: '0 8 * * *' },
+  { label: '每天 0 点', expr: '0 0 * * *' },
+];
+
+/* 本项目任务标记：从本面板创建的任务一律带此标签，列表严格按它过滤 */
+var QAS_CRON_TAG = 'quark';
+
+/* 判断任务是否带本项目标签。2026-12-27 实测：本实例青龙用 labels（数组），
+ * tags 字段不存在；labels/tags、数组/字符串都兼容，覆盖其他版本 */
+function cronHasQasTag(t) {
+  if (!t) return false;
+  var sources = [t.labels, t.tags];
+  for (var s = 0; s < sources.length; s++) {
+    var v = sources[s];
+    if (v == null) continue;
+    var arr = Array.isArray(v) ? v : (typeof v === 'string' ? v.split(/[\s,]+/) : null);
+    if (arr && arr.some(function (x) { return String(x).trim() === QAS_CRON_TAG; })) return true;
+  }
+  return false;
+}
+
+/* 启停判定。2026-12-27 实测：本实例真启停字段是 isDisabled（0=启用，1=停用），
+ * status 另有含义不能当启停用；旧版本无 isDisabled 时回退 status（0=启用） */
+function cronIsEnabled(t) {
+  if (!t) return false;
+  if (t.isDisabled != null) return Number(t.isDisabled) === 0;
+  return Number(t.status) === 0;
+}
+
+/* 严格过滤：只保留带 quark 标签的任务 */
+function cronFilterRelated(list) {
+  return (Array.isArray(list) ? list : []).filter(cronHasQasTag);
+}
+
+/* 新建主任务请求体（不含标签字段——标签字段名随青龙版本而异，由 cronPostCreate 按降级链拼）：
+ * 名称留空取「任务名称」字段，命令留空取默认 task <配置目录>/quark_auto_save.py */
+function buildCronCreateBody(name, schedule, command, c) {
+  var cc = c || {};
+  return {
+    name: String(name || '').trim() || String(cc.cron || '').trim(),
+    command: String(command || '').trim()
+      || ('task ' + (cc.path || 'quark-auto-save-ql') + '/quark_auto_save.py'),
+    schedule: String(schedule || '').trim(),
+  };
+}
+
+/* POST /crons 创建任务：extra 为附加字段对象（如 {labels:[...]} 或 {tags:[...]}），null 表示不带 */
+function cronPostCreate(tk, body, extra) {
+  var b = JSON.parse(JSON.stringify(body));
+  if (extra) {
+    Object.keys(extra).forEach(function (k) { b[k] = extra[k]; });
+  }
+  return api('/crons', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(b),
+  }, tk);
+}
+
+/* 模板下拉选项 HTML（列表行内与新建表单共用）：文字只留说明保持下拉窄，
+ * 表达式放 value 与悬停提示，选中后即填入输入框，无需在选项里重复展示 */
+function cronTplOptionsHtml() {
+  return CRON_TEMPLATES.map(function (p) {
+    return '<option value="' + esc(p.expr) + '" title="' + esc(p.expr) + '">' + esc(p.label) + '</option>';
+  }).join('');
+}
+
+/* 5 段 cron 简单格式校验：只防手滑，语义级错误交给青龙报错回显 */
+function validateCronExpr(expr) {
+  var s = String(expr || '').trim();
+  if (!s) return { ok: false, msg: '定时表达式不能为空' };
+  var parts = s.split(/\s+/);
+  if (parts.length !== 5) {
+    return { ok: false, msg: '应为 5 段（分 时 日 月 周），当前是 ' + parts.length + ' 段' };
+  }
+  var segNames = ['分', '时', '日', '月', '周'];
+  var segRe = /^[0-9*?,\/\-A-Za-z]+$/;
+  for (var i = 0; i < 5; i++) {
+    if (!segRe.test(parts[i])) {
+      return { ok: false, msg: '第 ' + (i + 1) + ' 段（' + segNames[i] + '）「' + parts[i] + '」含非法字符' };
+    }
+  }
+  return { ok: true, msg: '' };
+}
+
+/* GET /crons 返回归一化：兼容 data 为数组 / {data:[...]} 嵌套两种结构（同 findCronsByName） */
+function cronNormalizeList(body) {
+  var d = (body && body.data) || [];
+  if (d && !Array.isArray(d) && Array.isArray(d.data)) d = d.data;
+  return Array.isArray(d) ? d : [];
+}
+
+/* 主任务识别：与推送/单任务执行一致，按名称包含匹配 */
+function cronIsMain(name, mainName) {
+  return !!mainName && String(name || '').indexOf(mainName) >= 0;
+}
+
+/* 青龙毫秒时间戳 → 本地可读时间；空/非法值显示 — */
+function fmtCronTime(v) {
+  var n = Number(v);
+  if (!v || !isFinite(n) || n <= 0) return '—';
+  var d = new Date(n);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleString();
+}
+
+/* 修改定时规则：PUT /crons 需带完整任务字段（id/name/command/schedule） */
+function buildCronUpdateBody(t, schedule) {
+  return {
+    id: t.id,
+    name: t.name || '',
+    command: t.command || '',
+    schedule: String(schedule || '').trim(),
+  };
+}
+
+var cronTaskCache = [];
+
+/* 纯渲染：列表 → HTML（主任务高亮 / 启停徽章 / 最后运行时间 / 模板下拉 + 自由输入） */
+function renderCronList(list, mainName) {
+  if (!list || !list.length) {
+    return '<p class="hint">没有带「' + esc(QAS_CRON_TAG) + '」标签的任务。主任务还没创建的话，点上方「新建任务」按钮创建（会自动打标签）。</p>';
+  }
+  var h = '';
+  list.forEach(function (t, i) {
+    var main = cronIsMain(t.name, mainName);
+    var enabled = cronIsEnabled(t); /* isDisabled 优先，status 回退（见 cronIsEnabled 实测注释） */
+    h += '<div class="cron-row' + (main ? ' cron-main' : '') + '">'
+      + '<div class="row-head"><span title="' + esc(t.name || '未命名') + '">'
+      + (main ? '⭐ ' : '') + '<b>' + esc(t.name || '未命名') + '</b>'
+      + (main ? ' <span class="badge">主任务</span>' : '')
+      + ' <span class="badge' + (enabled ? '' : ' warn') + '">' + (enabled ? '启用中' : '已停用') + '</span>'
+      + '</span><span>'
+      + '<button class="mini" onclick="cronEdit(' + i + ')">改定时</button> '
+      + '<button class="mini" onclick="cronToggle(' + i + ')">' + (enabled ? '停用' : '启用') + '</button> '
+      + '<button class="mini" onclick="cronRunOnce(' + i + ')">立即运行</button> '
+      + '<button class="del" onclick="cronDelete(' + i + ')">删除</button>'
+      + '</span></div>'
+      + '<div class="cron-meta">'
+      + '<span>定时：<code>' + esc(t.schedule || '') + '</code></span>'
+      + '<span>最后运行：' + esc(fmtCronTime(t.last_running_time || t.last_execution_time)) + '</span>'
+      + '</div>'
+      + '<div class="cron-edit" id="cronEdit' + i + '">'
+      + '<select onchange="cronTpl(' + i + ',this.value)">'
+      + '<option value="">选择常用模板…</option>'
+      + cronTplOptionsHtml()
+      + '</select>'
+      + '<input type="text" id="cronExpr' + i + '" value="' + esc(t.schedule || '') + '" placeholder="5 段 cron：分 时 日 月 周">'
+      + '<button class="primary" onclick="cronSave(' + i + ')">保存</button>'
+      + '</div></div>';
+  });
+  return h;
+}
+
+function cronRender() {
+  document.getElementById('cronListBox').innerHTML = renderCronList(cronTaskCache, qlCfg().cron);
+  document.getElementById('cronCount').textContent = String(cronTaskCache.length);
+}
+
+async function cronRefresh() {
+  setStatus('cronStatus', '加载中…');
+  try {
+    var tk = await getToken();
+    var cl = await api('/crons', { method: 'GET' }, tk);
+    var all = cronNormalizeList(cl);
+    cronTaskCache = cronFilterRelated(all);
+    cronRender();
+    setStatus('cronStatus', '已加载 ' + cronTaskCache.length + ' 个本项目任务（青龙共 ' + all.length + ' 个，按 ' + QAS_CRON_TAG + ' 标签过滤）', 'ok');
+  } catch (e) {
+    setStatus('cronStatus', '加载失败：' + String(e.message || e), 'err');
+  }
+}
+
+function cronEdit(i) {
+  var el = document.getElementById('cronEdit' + i);
+  if (el) el.style.display = (el.style.display === 'block' ? 'none' : 'block');
+}
+
+function cronTpl(i, expr) {
+  if (!expr) return;
+  var el = document.getElementById(i < 0 ? 'cronNewSchedule' : 'cronExpr' + i);
+  if (el) el.value = expr;
+}
+
+/* 自动适配运行命令：按当前「配置目录」推导 task <配置目录>/quark_auto_save.py
+ * （脚本本身就是本面板「同步脚本」推上去的，路径本地已知，无需请求青龙） */
+function cronAutoCommand() {
+  var c = qlCfg();
+  var cmd = 'task ' + (c.path || 'quark-auto-save-ql') + '/quark_auto_save.py';
+  var el = document.getElementById('cronNewCommand');
+  if (el) el.value = cmd;
+  setStatus('cronStatus', '命令已按「配置目录」自动适配：' + cmd, 'ok');
+}
+
+/* 新建表单展开/收起（创建属低频操作，默认收起） */
+function cronCreateToggle() {
+  var el = document.getElementById('cronCreateBox');
+  if (el) el.style.display = (el.style.display === 'block' ? 'none' : 'block');
+}
+
+async function cronCreate() {
+  var c = qlCfg();
+  var name = ((document.getElementById('cronNewName') || {}).value) || '';
+  var schedule = ((document.getElementById('cronNewSchedule') || {}).value) || '';
+  var command = ((document.getElementById('cronNewCommand') || {}).value) || '';
+  var body = buildCronCreateBody(name, schedule, command, c);
+  if (!body.name) {
+    setStatus('cronStatus', '请填任务名称（或先在上方「任务名称」字段填主任务名）', 'err');
+    return;
+  }
+  var v = validateCronExpr(body.schedule);
+  if (!v.ok) { setStatus('cronStatus', '表达式不合法：' + v.msg, 'err'); return; }
+  setStatus('cronStatus', '创建中…');
+  var tagged = true;
+  try {
+    var tk = await getToken();
+    var r;
+    try {
+      r = await cronPostCreate(tk, body, { labels: [QAS_CRON_TAG] }); /* 本实例实测用 labels */
+    } catch (e1) {
+      try {
+        r = await cronPostCreate(tk, body, { tags: [QAS_CRON_TAG] }); /* 其他版本回退 */
+      } catch (e2) {
+        r = await cronPostCreate(tk, body, null); /* 最终降级：不带标签字段 */
+        tagged = false;
+      }
+    }
+    await cronRefresh(); /* 重新拉取并按标签过滤渲染 */
+    if (tagged) {
+      setStatus('cronStatus', '任务「' + body.name + '」已创建（自动带 ' + QAS_CRON_TAG + ' 标签）', 'ok');
+    } else {
+      setStatus('cronStatus', '任务「' + body.name + '」已创建，但青龙不接受标签参数：请到青龙面板手动为它加 ' + QAS_CRON_TAG + ' 标签，否则本列表看不到它', 'err');
+    }
+  } catch (e) {
+    setStatus('cronStatus', '创建失败：' + String(e.message || e), 'err');
+  }
+}
+
+async function cronSave(i) {
+  var t = cronTaskCache[i];
+  if (!t) return;
+  var expr = ((document.getElementById('cronExpr' + i) || {}).value) || '';
+  var v = validateCronExpr(expr);
+  if (!v.ok) { setStatus('cronStatus', '表达式不合法：' + v.msg, 'err'); return; }
+  setStatus('cronStatus', '保存中…');
+  try {
+    var tk = await getToken();
+    await api('/crons', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildCronUpdateBody(t, expr)),
+    }, tk);
+    t.schedule = expr.trim();
+    cronRender();
+    setStatus('cronStatus', '任务「' + (t.name || '') + '」定时已改为 ' + expr.trim(), 'ok');
+  } catch (e) {
+    setStatus('cronStatus', '保存失败：' + String(e.message || e), 'err');
+  }
+}
+
+async function cronToggle(i) {
+  var t = cronTaskCache[i];
+  if (!t) return;
+  var enable = !cronIsEnabled(t);
+  setStatus('cronStatus', enable ? '启用中…' : '停用中…');
+  try {
+    var tk = await getToken();
+    await api('/crons/' + (enable ? 'enable' : 'disable'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([t.id]),
+    }, tk);
+    t.isDisabled = enable ? 0 : 1; /* 本端先行更新启停标记，实际状态以下次刷新为准 */
+    cronRender();
+    setStatus('cronStatus', '任务「' + (t.name || '') + '」已' + (enable ? '启用' : '停用'), 'ok');
+  } catch (e) {
+    setStatus('cronStatus', '操作失败：' + String(e.message || e), 'err');
+  }
+}
+
+/* 立即运行的配置差异文案：与推送同一口径（mergeServerState 合并运行期状态后仍与
+   远端有差异才算不一致，shareurl_ban 等运行期字段不算），无实质差异返回空串。纯函数便于测试。 */
+function runOnceDiffMsg(localCfg, remoteCfg) {
+  if (!isPlainObj(remoteCfg)) return '';
+  var merged = mergeServerState(localCfg, remoteCfg);
+  if (deepEqual(remoteCfg, merged)) return '';
+  var lines = [];
+  var lt = (localCfg.tasklist || []).length, rt = (remoteCfg.tasklist || []).length;
+  if (lt !== rt) lines.push('任务数不同：本地 ' + lt + ' 个 / 青龙 ' + rt + ' 个');
+  var lnames = {}, rnames = {};
+  (localCfg.tasklist || []).forEach(function (t) { if (t && t.taskname) lnames[t.taskname] = 1; });
+  (remoteCfg.tasklist || []).forEach(function (t) { if (t && t.taskname) rnames[t.taskname] = 1; });
+  Object.keys(lnames).forEach(function (n) { if (!rnames[n]) lines.push('任务「' + n + '」只在本地，还没有推送'); });
+  Object.keys(rnames).forEach(function (n) { if (!lnames[n]) lines.push('任务「' + n + '」只在青龙'); });
+  var cnt = function (arr) { return (arr || []).filter(function (x) { return String(x || '').trim(); }).length; };
+  if (cnt(localCfg.cookie) !== cnt(remoteCfg.cookie))
+    lines.push('账号 Cookie 数不同：本地 ' + cnt(localCfg.cookie) + ' / 青龙 ' + cnt(remoteCfg.cookie));
+  if (!lines.length) lines.push('部分配置项与青龙不一致（正则 / 推送渠道 / 插件等）');
+  return lines.map(function (l) { return '· ' + l; }).join('\n');
+}
+
+/* 主任务立即运行前：拉远端配置与当前表单比对，不一致先确认（防止忘推按旧配置跑）。
+   返回 { cancel, tk }：cancel=true 表示用户取消运行；tk 复用比对阶段已拿到的
+   token，触发前不再重复请求；远端拉取失败不阻塞，照常运行。 */
+async function runOnceConfigCheck(c) {
+  var tk = null, raw = null;
+  try { tk = await getToken(); raw = await fetchQlFile(c, tk); }
+  catch (e) { return { cancel: false, tk: tk }; }
+  var msg;
+  if (!raw || !raw.trim()) {
+    msg = '青龙上未找到配置文件 ' + c.path + '/' + c.file + '，立即运行会因缺配置而失败。\n'
+      + '· 建议先「推送」当前配置，再点立即运行';
+  } else {
+    var remote = null;
+    try { remote = JSON.parse(raw); } catch (e) {}
+    if (!isPlainObj(remote)) {
+      msg = '青龙上的配置文件不是合法的 JSON 对象，立即运行可能失败。\n'
+        + '· 建议先「推送」当前配置覆盖它';
+    } else {
+      var diff = runOnceDiffMsg(buildConfig(), remote);
+      if (!diff) return { cancel: false, tk: tk }; // 与远端一致（含运行期状态），无感放行
+      msg = '远端配置与当前表单不一致，仍按青龙上的旧配置立即运行？\n' + diff + '\n'
+        + '· 立即运行读的是青龙上的配置，表单改动不会生效\n'
+        + '· 如需按最新配置运行，请先点「推送」';
+    }
+  }
+  var go = await uiConfirm(msg, '仍要运行');
+  return { cancel: !go, tk: tk };
+}
+
+async function cronRunOnce(i) {
+  var t = cronTaskCache[i];
+  if (!t) return;
+  var c = qlCfg();
+  var tk = null;
+  /* 主任务（名称与「任务名称」完全一致；「xx-单任务」是独立配置，不比对主配置） */
+  if (c.cron && t.name === c.cron) {
+    var chk = await runOnceConfigCheck(c);
+    if (chk.cancel) {
+      setStatus('cronStatus', '已取消：远端配置与表单不一致，未运行（可先「推送」再试）');
+      return;
+    }
+    tk = chk.tk; // 复用比对阶段已拿到的 token，避免触发前重复请求
+  }
+  setStatus('cronStatus', '触发中…');
+  try {
+    if (!tk) tk = await getToken();
+    /* 触发前留底旧日志，用于识别新一轮日志 */
+    var baseline = '';
+    try {
+      var b = await api('/crons/' + t.id + '/log', { method: 'GET' }, tk);
+      if (b && typeof b.data === 'string') baseline = b.data;
+      else if (b && b.data && typeof b.data.log === 'string') baseline = b.data.log;
+    } catch (e) { baseline = ''; }
+    openModal('运行日志', '<div class="res-hero info" id="singleRunMark"><span class="big">⏳</span>已触发「' + esc(t.name || '') + '」，等待任务启动…</div>');
+    var seq = ++runLogSeq;
+    await api('/crons/run', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([t.id]),
+    }, tk);
+    setStatus('cronStatus', '任务「' + (t.name || '') + '」已触发运行', 'ok');
+    await pollRunLog(tk, t.id, seq, baseline, t.name || '');
+  } catch (e) {
+    setStatus('cronStatus', '触发失败：' + String(e.message || e), 'err');
+  }
+}
+
+/* 删除确认文案：主任务与普通任务区分（纯函数便于测试） */
+function cronDeleteConfirmMsg(t, mainName) {
+  var name = (t && t.name) || '未命名';
+  return cronIsMain(name, mainName)
+    ? '「' + name + '」是主任务，删除后自动转存将停止。确定删除？'
+    : '确定删除任务「' + name + '」？';
+}
+
+/* 删除任务：列表已按 quark 标签严格过滤，只会碰到本项目任务 */
+async function cronDelete(i) {
+  var t = cronTaskCache[i];
+  if (!t) return;
+  var go = await uiConfirm(cronDeleteConfirmMsg(t, qlCfg().cron));
+  if (!go) return;
+  setStatus('cronStatus', '删除中…');
+  try {
+    var tk = await getToken();
+    await api('/crons', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([t.id]),
+    }, tk);
+    await cronRefresh();
+    setStatus('cronStatus', '任务「' + (t.name || '') + '」已删除', 'ok');
+  } catch (e) {
+    setStatus('cronStatus', '删除失败：' + String(e.message || e), 'err');
+  }
+}
+
 async function sha256Hex(text) {
   try {
     if (!(window.crypto && window.crypto.subtle) || typeof TextEncoder === 'undefined') return null;
@@ -696,6 +1292,13 @@ function maybeAutoPull() {
   var c = qlCfg();
   if (!c.base || !c.cid || !c.cs) return; // 首次使用或凭据不全：不自动拉取
   pullFromQl(true);
+}
+/* 启动时凭据齐全则自动拉取定时任务列表；连接失败由 cronRefresh 自身
+ * 在状态栏留一行“加载失败”，不打断页面使用 */
+function maybeAutoCronRefresh() {
+  var c = qlCfg();
+  if (!c.base || !c.cid || !c.cs) return;
+  cronRefresh();
 }
 async function pullFromQl(auto) {
   var c = qlCfg();
@@ -863,7 +1466,12 @@ function renderCookies() {
   document.getElementById('ckCount').textContent = state.cookies.length;
 }
 function addCookie() { state.cookies.push(''); renderCookies(); syncOutput(); }
-function delCookie(i) { state.cookies.splice(i, 1); renderCookies(); syncOutput(); }
+async function delCookie(i) {
+  if (!state.cookies[i]) return;
+  var go = await uiConfirm('删除这个账号 Cookie？\n· 删除后不可撤销\n· 未推送前不影响青龙上的配置');
+  if (!go) return;
+  state.cookies.splice(i, 1); renderCookies(); syncOutput();
+}
 function updCookie(i, v) { state.cookies[i] = v; syncOutput(); }
 
 function splitCookie() {
@@ -885,20 +1493,155 @@ function splitCookie() {
    ============================================================ */
 var taskOpen = new WeakSet(); // 记住哪些任务处于展开状态（跟任务对象走，不怕增删错位）
 
+/* 任务搜索 / 分组：纯显示层功能，只影响本页渲染，不改变 state.tasklist 顺序与推送格式。
+   group 是任务上的自定义字段，随配置一起写入青龙（脚本不认识它但会原样保留并回写，
+   同 shareurl_ban 机制），运行行为完全不受影响 */
+var taskQuery = '';            // 搜索关键字（小写）
+var taskView = 'flat';         // flat 平铺 | group 按分组折叠显示
+var taskGroupFolded = {};      // 分组名 → 是否收起（仅内存，刷新重置）
+var taskGroupsCache = [];      // 最近一次分组渲染的结构（toggleTaskGroup 按下标引用）
+function taskKnownGroups() {
+  var seen = {};
+  state.tasklist.forEach(function (t) {
+    var g = String((t && t.group) || '').trim();
+    if (g) seen[g] = 1;
+  });
+  return Object.keys(seen);
+}
+/* 关键字匹配：任务名 / 分享链接 / 保存路径 / 分组，大小写不敏感（两侧都归一小写） */
+function taskMatchQ(t, q) {
+  q = String(q || '').trim().toLowerCase();
+  if (!q) return true;
+  var hay = [(t && t.taskname) || '', (t && t.shareurl) || '', (t && t.savepath) || '',
+    String((t && t.group) || '')].join(' ').toLowerCase();
+  return hay.indexOf(q) >= 0;
+}
+/* 过滤结果保留原始下标：onclick 与 tkRow/tn 等 id 均引用原始下标，不因过滤错位 */
+function taskFiltered(list, q) {
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    if (taskMatchQ(list[i], q)) out.push({ i: i, t: list[i] });
+  }
+  return out;
+}
+/* 分组结构：按过滤结果中分组首次出现的顺序排列，空分组名归「未分组」 */
+function taskGroupsOf(list, q) {
+  var order = [], map = {};
+  taskFiltered(list, q).forEach(function (it) {
+    var g = String(it.t.group || '').trim() || '未分组';
+    if (!map[g]) { map[g] = { name: g, items: [] }; order.push(g); }
+    map[g].items.push(it);
+  });
+  return order.map(function (n) { return map[n]; });
+}
+function toggleTaskGroup(gi) {
+  var g = taskGroupsCache[gi];
+  if (!g) return;
+  taskGroupFolded[g.name] = !taskGroupFolded[g.name];
+  renderTasks();
+}
+function taskSearchInput(v) {
+  taskQuery = String(v || '').trim();
+  renderTasks();
+}
+function setTaskView(mode) {
+  taskView = mode === 'group' ? 'group' : 'flat';
+  try { localStorage.setItem('qas_task_view', taskView); } catch (e) {}
+  renderTasks();
+}
+/* 分组编辑：空值删键，非空写键；输入过程不重渲染（保持焦点），视图归属由失焦或切视图时更新 */
+function updGroup(i, v) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  v = String(v || '').trim();
+  if (v) t.group = v; else delete t.group;
+  syncOutput();
+}
+function taskGroupBlur() {
+  if (taskView === 'group') renderTasks();
+}
+/* 分组选择菜单：免手输点选。菜单项按数组下标传参（分组名不进 onclick 字符串，
+   防属性解码后引号复活注入，同魔法正则渲染的安全口径） */
+var taskGroupMenu = null; // 打开菜单的任务原始下标；null = 全部关闭
+function taskGroupMenuItems(t) {
+  var items = taskKnownGroups();
+  var cur = String((t && t.group) || '').trim();
+  if (cur && items.indexOf(cur) < 0) items.unshift(cur); // 手输的新名也出现在菜单里
+  return items;
+}
+function taskGroupMenuHtml(i, t) {
+  if (taskGroupMenu !== i) return '';
+  var cur = String((t && t.group) || '').trim();
+  var items = taskGroupMenuItems(t);
+  var btns = items.map(function (g, gi) {
+    return '<button type="button" onclick="pickGroup(' + i + ',' + gi + ')"'
+      + (g === cur ? ' style="font-weight:600"' : '') + '>' + esc(g) + '</button>';
+  }).join('');
+  var clear = cur ? '<button type="button" onclick="pickGroup(' + i + ',-1)">清除分组</button>' : '';
+  return '<div class="grp-menu">'
+    + (btns || '<span class="empty" style="display:block;padding:6px 10px">还没有任何分组</span>')
+    + clear + '</div>';
+}
+function toggleGroupMenu(i) {
+  taskGroupMenu = (taskGroupMenu === i) ? null : i;
+  renderTasks();
+}
+function pickGroup(i, gi) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  var g = gi >= 0 ? (taskGroupMenuItems(t)[gi] || '') : '';
+  if (g) t.group = g; else delete t.group;
+  taskGroupMenu = null;
+  syncOutput();
+  renderTasks();
+}
+
 function renderTasks() {
   var box = document.getElementById('tkList');
-  if (!state.tasklist.length) {
+  var total = state.tasklist.length;
+  var vis = taskFiltered(state.tasklist, taskQuery);
+  var fc = document.getElementById('tkFilterCount');
+  if (fc) fc.textContent = (taskQuery && vis.length !== total) ? ('匹配 ' + vis.length + '/' + total) : '';
+  if (!total) {
     box.innerHTML = '<div class="empty">还没有任务，点下面按钮添加。</div>';
+  } else if (!vis.length) {
+    box.innerHTML = '<div class="empty">没有匹配「' + esc(taskQuery) + '」的任务。</div>';
   } else {
     // 魔法正则输入联想（内置预设 + 自定义），供 pattern 输入框 list 属性引用
     var dl = '<datalist id="magicRegex">'
       + Object.keys(PRESETS).concat(Object.keys(state.magic_regex || {}))
         .filter(function (k, n, a) { return a.indexOf(k) === n; })
         .map(function (k) { return '<option value="' + esc(k) + '">'; }).join('')
+      + '</datalist>'
+      // 分组联想：任务里已用过的分组名，供分组输入框 list 属性引用
+      + '<datalist id="taskGroups">'
+      + taskKnownGroups().map(function (g) { return '<option value="' + esc(g) + '">'; }).join('')
       + '</datalist>';
-    box.innerHTML = dl + state.tasklist.map(function (t, i) {
+    var rowsHtml;
+    if (taskView === 'group') {
+      var groups = taskGroupsOf(state.tasklist, taskQuery);
+      taskGroupsCache = groups;
+      rowsHtml = groups.map(function (g, gi) {
+        var folded = !!taskGroupFolded[g.name];
+        return '<div class="grp"><div class="grp-head" onclick="toggleTaskGroup(' + gi + ')" title="收起/展开该分组">'
+          + '<b>' + esc(g.name) + '</b> <span class="badge">' + g.items.length + '</span>'
+          + '<span class="grp-arrow">' + (folded ? '▸' : '▾') + '</span></div>'
+          + (folded ? '' : g.items.map(function (it) { return taskRowHtml(it.i, it.t); }).join(''))
+          + '</div>';
+      }).join('');
+    } else {
+      rowsHtml = vis.map(function (it) { return taskRowHtml(it.i, it.t); }).join('');
+    }
+    box.innerHTML = dl + rowsHtml;
+  }
+  document.getElementById('tkCount').textContent = total;
+}
+
+/* 任务行 HTML：i 必须传 state.tasklist 的原始下标（搜索/分组过滤后仍用原下标，
+   保证 onclick 处理函数与 tkRow/tn 等 id 不因过滤错位） */
+function taskRowHtml(i, t) {
       var banText = t.shareurl_ban ? String(t.shareurl_ban) : '';
-      var head = '<div class="row-head" onclick="taskHeadClick(event,' + i + ')"><span>#' + (i + 1)
+      var head = '<div class="row-head" onclick="taskHeadClick(event,' + i + ')"><span title="' + esc((t.taskname || '未命名') + ' · ' + (t.savepath || '/（根目录）')) + '">#' + (i + 1)
         + ' · <b id="tt' + i + '">' + esc(t.taskname || '未命名') + '</b>'
         + ' <span class="task-summary" id="sum' + i + '">' + esc(t.savepath || '/（根目录）') + '</span>'
         + ' <span class="badge warn" id="ban' + i + '"'
@@ -915,6 +1658,12 @@ function renderTasks() {
       main += '<div class="frow" title="支持子目录链接（Web 端打开分享点入目录后复制浏览器 URL 即可）；支持带提取码链接"><label>任务名称</label><div class="fbody">'
         + '<input id="tn' + i + '" type="text" value="' + esc(t.taskname || '') + '" placeholder="必填" '
         + 'oninput="updTask(' + i + ',\'taskname\',this.value)">'
+        + '</div></div>';
+      main += '<div class="frow" title="仅用于本页整理任务，不影响青龙脚本运行；输入新分组名即可建组"><label>任务分组</label><div class="fbody" style="position:relative">'
+        + '<input type="text" list="taskGroups" value="' + esc(t.group || '') + '" placeholder="可选，如：剧集" '
+        + 'oninput="updGroup(' + i + ',this.value)" onblur="taskGroupBlur()">'
+        + '<button type="button" class="surl-open" onclick="toggleGroupMenu(' + i + ')" title="列出已有分组，点选填入；也可直接输入新分组名">选择</button>'
+        + taskGroupMenuHtml(i, t)
         + '</div></div>';
       main += '<div class="frow" title="支持子目录链接与提取码"><label>分享链接</label><div class="fbody">'
         + '<input type="text" value="' + esc(t.shareurl) + '" placeholder="必填" '
@@ -959,17 +1708,22 @@ function renderTasks() {
             + ' onchange="toggleRunweek(' + i + ',' + dv + ',this.checked)">' + d + '</label>';
         }).join('')
         + '</div></div>';
-      main += '<div class="frow" title="任务级插件配置（JSON），如 emby 任务通知，可留空"><label>任务插件</label><div class="fbody">'
-        + '<textarea rows="2" placeholder=\'{"emby":{"media_id":"12345"}}\' '
-        + 'oninput="updAddition(' + i + ',this.value)">' + esc(additionText(t.addition)) + '</textarea>'
-        + '</div></div>';
+      var adSum;
+      if (t.addition == null) adSum = '未配置';
+      else if (!isPlainObj(t.addition)) adSum = '已配置';
+      else {
+        var adn = Object.keys(t.addition);
+        adSum = !adn.length ? '未配置' : (adn.length <= 3 ? adn.join('、') : adn.length + ' 个插件');
+      }
+      main += '<div class="apl-card' + (additionOpen.has(t) ? ' open' : '') + '" id="aplCard' + i + '" title="任务级插件配置：按插件分组编辑，只影响该任务的插件行为">'
+        + '<div class="apl-card-head" onclick="toggleAdditionCard(event,' + i + ')" title="点标题展开/收起插件设置">'
+        + '<b>任务插件</b><span class="apl-sum">' + esc(adSum) + '</span><span class="apl-arrow"></span></div>'
+        + '<div class="apl-card-body"><div class="apl-wrap">' + additionEditorHtml(i, t) + '</div></div>'
+        + '</div>';
       main += '</div>';
 
-      var open = taskOpen.has(t) ? ' open' : '';
-      return '<div class="row task-row' + open + '" id="tkRow' + i + '">' + head + main + '</div>';
-    }).join('');
-  }
-  document.getElementById('tkCount').textContent = state.tasklist.length;
+  var open = taskOpen.has(t) ? ' open' : '';
+  return '<div class="row task-row' + open + '" id="tkRow' + i + '">' + head + main + '</div>';
 }
 
 function taskHeadClick(ev, i) {
@@ -1003,6 +1757,157 @@ function shareUrlBlur(i) {
 function additionText(v) {
   if (!v || !Object.keys(v).length) return '';
   try { return JSON.stringify(v); } catch (e) { return ''; }
+}
+
+/* ============================================================
+   任务插件（addition）结构化编辑：仿原版 WebUI 按值类型出控件——
+   布尔→勾选框、字符串→文本框（token/password/secret 键遮蔽为密码框）、
+   其余→JSON 兜底小输入域；不引第三方库。异常结构可一键切回原始 JSON。
+   控件 onclick 一律按下标寻址（additionEditCache 渲染时回填），
+   插件名/键名不进 onclick 字符串，防属性解码后引号复活注入。
+   ============================================================ */
+var additionRaw = new WeakSet(); // 原始 JSON 模式（跟任务对象走，同 taskOpen 约定）
+var additionOpen = new WeakSet(); // 任务插件整卡展开状态（同上约定，默认收起）
+var additionEditCache = {};      // 任务下标 → [{name, keys}]，仅渲染期回填
+var TASK_PLUGIN_CATALOG = {      // 已知插件的默认任务配置模板（来自各插件 default_task_config）
+  auto_unarchive: { enable: false, auto_clean: true, auto_clean_zipdir: false },
+  alist_strm_gen: { auto_gen: true },
+  alist_sync: { enable: false, save_path: '', verify_path: '', full_path_mode: false },
+  aria2: { auto_download: false, download_subdir: false, save_path: '', pause: false },
+  emby: { try_match: true, media_id: '' },
+  fnv: { auto_refresh: false, mdb_name: '', mdb_dir_list: '' }
+};
+function additionEditorHtml(i, t) {
+  var ad = t.addition;
+  var forceRaw = ad != null && !isPlainObj(ad);
+  if (!forceRaw && isPlainObj(ad)) {
+    Object.keys(ad).forEach(function (n) { if (!isPlainObj(ad[n])) forceRaw = true; });
+  }
+  var raw = forceRaw || additionRaw.has(t);
+  var html = '<div class="inline" style="margin-bottom:6px">'
+    + '<select style="font-size:12px;padding:3px 6px;max-width:170px" onchange="addAdditionPlugin(' + i + ',this.value);this.selectedIndex=0" '
+    + 'title="为任务添加插件参数模板（各插件的默认任务配置，可再逐项修改）">'
+    + '<option value="">＋ 添加插件…</option>'
+    + Object.keys(TASK_PLUGIN_CATALOG).filter(function (n) { return !(ad && isPlainObj(ad) && ad[n] != null); })
+      .map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('')
+    + '</select>'
+    + '<button type="button" class="mini" onclick="toggleAdditionRaw(' + i + ')" '
+    + 'title="结构化编辑覆盖不了的结构切回文本编辑">' + (raw ? '结构化编辑' : '原始 JSON') + '</button>'
+    + '</div>';
+  if (raw) {
+    if (forceRaw) html += '<div class="empty" style="margin-bottom:4px">存在非对象结构的插件段，已自动切换原始 JSON 模式。</div>';
+    return html + '<textarea rows="3" style="width:100%;box-sizing:border-box" placeholder=\'{"emby":{"media_id":"12345"}}\' '
+      + 'oninput="updAddition(' + i + ',this.value)">' + esc(additionText(ad)) + '</textarea>';
+  }
+  if (!ad || !Object.keys(ad).length) {
+    return html + '<div class="empty">未配置插件。点「＋ 添加插件」按模板添加，或切「原始 JSON」手写。</div>';
+  }
+  var cache = [];
+  Object.keys(ad).forEach(function (name, pi) {
+    var sec = ad[name];
+    var keys = Object.keys(sec);
+    var sum = aplSummary(name, sec);
+    cache.push({ name: name, keys: keys });
+    html += '<div class="apl-item" id="aplSec' + i + '_' + pi + '">'
+      + '<div class="apl-head" onclick="toggleAplSection(event,' + i + ',' + pi + ')" title="点标题展开/收起该插件的参数">'
+      + '<b>' + esc(name) + '</b>'
+      + (sum ? '<span class="apl-sum' + (sum.on ? ' on' : '') + '">' + esc(sum.text) + '</span>' : '')
+      + '<button type="button" class="del" onclick="removeAdditionPlugin(' + i + ',' + pi + ')">删除</button>'
+      + '<span class="apl-arrow"></span></div>'
+      + '<div class="apl-body">'
+      + (keys.length
+        ? keys.map(function (k, ki) { return aplKeyRow(i, pi, ki, k, sec[k]); }).join('')
+        : '<div class="empty">该插件无参数</div>')
+      + '</div></div>';
+  });
+  additionEditCache[i] = cache;
+  return html;
+}
+/* 折叠头交互：点标题切换展开；点行内按钮（删除）不触发（同 taskHeadClick 防抖口径） */
+function toggleAplSection(ev, i, pi) {
+  if (ev && ev.target && ev.target.closest && ev.target.closest('button')) return;
+  var el = document.getElementById('aplSec' + i + '_' + pi);
+  if (el) el.classList.toggle('open');
+}
+/* 整卡折叠：点卡片头切换任务插件区块整体展开/收起，状态跟任务对象走 */
+function toggleAdditionCard(ev, i) {
+  if (ev && ev.target && ev.target.closest && ev.target.closest('button, a, input, select, textarea, label')) return;
+  var t = state.tasklist[i];
+  var el = document.getElementById('aplCard' + i);
+  if (!t || !el) return;
+  var open = !el.classList.contains('open');
+  el.classList.toggle('open', open);
+  if (open) additionOpen.add(t); else additionOpen.delete(t);
+}
+/* 头部状态摘要：按插件显式映射任务级开关键（各插件真实的启用开关）。
+   不在映射里的插件（emby/alist_strm_gen 等）没有任务级开关，是否生效只取决于
+   全局配置，不显示状态字——避免把 try_match/auto_gen 这类行为参数误当开关 */
+var TASK_PLUGIN_SWITCH = {
+  auto_unarchive: 'enable',
+  alist_sync: 'enable',
+  aria2: 'auto_download',
+  fnv: 'auto_refresh'
+};
+function aplSummary(name, sec) {
+  var k = TASK_PLUGIN_SWITCH[name];
+  if (!k || typeof sec[k] !== 'boolean') return null;
+  return { text: sec[k] ? '已启用' : '未启用', on: !!sec[k] };
+}
+function aplKeyRow(i, pi, ki, k, v) {
+  if (typeof v === 'boolean') {
+    return '<div class="apl-row chk"><input type="checkbox" ' + (v ? 'checked ' : '')
+      + 'onchange="updAdditionKey(' + i + ',' + pi + ',' + ki + ',this.checked)">'
+      + '<label>' + esc(k) + '</label></div>';
+  }
+  var key = '<span class="apl-key">' + esc(k) + '</span>';
+  if (typeof v === 'string') {
+    var tp = /token|password|secret/i.test(k) ? 'password' : 'text';
+    return '<div class="apl-row">' + key + '<input type="' + tp + '" value="' + esc(v) + '" '
+      + 'oninput="updAdditionKey(' + i + ',' + pi + ',' + ki + ',this.value)"></div>';
+  }
+  var txt = '';
+  try { txt = JSON.stringify(v); } catch (e) { txt = ''; }
+  return '<div class="apl-row">' + key + '<textarea rows="1" '
+    + 'oninput="updAdditionKeyJson(' + i + ',' + pi + ',' + ki + ',this.value)">' + esc(txt) + '</textarea></div>';
+}
+/* 下标 → 实际插段的引用；结构对不上（渲染后任务被改/删）时安全返回空 */
+function additionSec(i, pi) {
+  var c = additionEditCache[i] && additionEditCache[i][pi];
+  var t = state.tasklist[i];
+  if (!c || !t || !t.addition || !t.addition[c.name]) return null;
+  return { name: c.name, keys: c.keys, sec: t.addition[c.name] };
+}
+function updAdditionKey(i, pi, ki, val) {
+  var ref = additionSec(i, pi);
+  if (!ref || ref.keys[ki] == null) return;
+  ref.sec[ref.keys[ki]] = val;
+  syncOutput();
+}
+function updAdditionKeyJson(i, pi, ki, text) {
+  var ref = additionSec(i, pi);
+  if (!ref || ref.keys[ki] == null) return;
+  try { ref.sec[ref.keys[ki]] = JSON.parse(text); syncOutput(); } catch (e) { /* 中间态非法不保存 */ }
+}
+function addAdditionPlugin(i, name) {
+  var t = state.tasklist[i];
+  if (!t || !name || !TASK_PLUGIN_CATALOG[name]) return;
+  if (!t.addition || !isPlainObj(t.addition)) t.addition = {};
+  if (t.addition[name] != null) return; // 已存在不动
+  t.addition[name] = JSON.parse(JSON.stringify(TASK_PLUGIN_CATALOG[name]));
+  renderTasks(); syncOutput();
+}
+function removeAdditionPlugin(i, pi) {
+  var ref = additionSec(i, pi);
+  if (!ref) return;
+  delete state.tasklist[i].addition[ref.name];
+  if (!Object.keys(state.tasklist[i].addition).length) delete state.tasklist[i].addition;
+  renderTasks(); syncOutput();
+}
+function toggleAdditionRaw(i) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  if (additionRaw.has(t)) additionRaw.delete(t); else additionRaw.add(t);
+  renderTasks();
 }
 
 
@@ -1078,7 +1983,13 @@ async function addTaskFromClipboard() {
   uiAlert('已导入任务「' + (t.taskname || '未命名') + '」，共 ' + state.tasklist.length + ' 个任务');
 }
 
-function delTask(i) { state.tasklist.splice(i, 1); renderTasks(); syncOutput(); }
+async function delTask(i) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  var go = await uiConfirm('删除任务「' + (t.taskname || '未命名') + '」？\n· 删除后不可撤销\n· 未推送前不影响青龙上的配置');
+  if (!go) return;
+  state.tasklist.splice(i, 1); renderTasks(); syncOutput();
+}
 function clearBan(i, rerender) {
   if (!state.tasklist[i]) return;
   delete state.tasklist[i].shareurl_ban;
@@ -1146,13 +2057,17 @@ function updAddition(i, text) {
    渲染：magic_regex
    ============================================================ */
 function renderMagicPresets() {
-  document.getElementById('mrPresets').innerHTML = Object.keys(PRESETS).map(function (k) {
+  // 预设列表改用下标传参：键名不再拼进 onclick（防属性解码后引号在 JS 字符串内复活导致的注入）
+  document.getElementById('mrPresets').innerHTML = Object.keys(PRESETS).map(function (k, i) {
     var has = !!state.magic_regex[k];
-    return '<span class="preset-chip" onclick="addPreset(\'' + esc(k) + '\')">'
+    return '<span class="preset-chip" onclick="addPreset(' + i + ')">'
       + (has ? '✓ ' : '+ ') + esc(k) + '</span>';
   }).join('');
 }
-function addPreset(k) {
+function addPreset(i) {
+  // 按下标回查键名，键名永远来自 PRESETS 数据结构而非 HTML
+  var k = Object.keys(PRESETS)[i];
+  if (k == null) return;
   state.magic_regex[k] = JSON.parse(JSON.stringify(PRESETS[k]));
   renderMagicRegex(); renderMagicPresets(); syncOutput();
 }
@@ -1163,16 +2078,18 @@ function renderMagicRegex() {
   if (!keys.length) {
     box.innerHTML = '<div class="empty">还没有自定义魔法正则，点上方预设加入。</div>';
   } else {
+    // 已添加列表同样改用下标传参：渲染用 Object.keys(state.magic_regex) 的下标，
+    // delMagicRegex / updMagicRegex 按下标回查键名，键名不进 HTML 属性
     box.innerHTML = keys.map(function (k, i) {
       var v = state.magic_regex[k] || {};
       return '<div class="row">'
         + '<div class="row-head"><span><b>' + esc(k) + '</b></span>'
-        + '<button class="del" onclick="delMagicRegex(\'' + esc(k) + '\')">删除</button></div>'
+        + '<button class="del" onclick="delMagicRegex(' + i + ')">删除</button></div>'
         + '<div class="grid g2">'
         + '<div><label>pattern</label><input type="text" value="' + esc(v.pattern || '')
-        + '" oninput="updMagicRegex(\'' + esc(k) + '\',\'pattern\',this.value)"></div>'
+        + '" oninput="updMagicRegex(' + i + ',\'pattern\',this.value)"></div>'
         + '<div><label>replace</label><input type="text" value="' + esc(v.replace || '')
-        + '" oninput="updMagicRegex(\'' + esc(k) + '\',\'replace\',this.value)"></div>'
+        + '" oninput="updMagicRegex(' + i + ',\'replace\',this.value)"></div>'
         + '</div></div>';
     }).join('');
   }
@@ -1185,8 +2102,18 @@ function addMagicRegex() {
   state.magic_regex[k] = { pattern: '', replace: '' };
   renderMagicRegex(); syncOutput();
 }
-function delMagicRegex(k) { delete state.magic_regex[k]; renderMagicRegex(); syncOutput(); }
-function updMagicRegex(k, field, val) {
+async function delMagicRegex(i) {
+  // 按下标回查键名后再删除（下标与最近一次 renderMagicRegex 的渲染顺序一致）
+  var k = Object.keys(state.magic_regex)[i];
+  if (k == null) return;
+  var go = await uiConfirm('删除魔法正则「' + k + '」？\n· 引用它的任务将按普通正则处理');
+  if (!go) return;
+  delete state.magic_regex[k];
+  renderMagicRegex(); syncOutput();
+}
+function updMagicRegex(i, field, val) {
+  var k = Object.keys(state.magic_regex)[i];
+  if (k == null) return;
   if (!state.magic_regex[k]) state.magic_regex[k] = { pattern: '', replace: '' };
   state.magic_regex[k][field] = val;
   syncOutput();
@@ -1222,7 +2149,11 @@ function addPluginPreset() {
   state.plugins['emby'] = { url: 'http://127.0.0.1:8096', token: '' };
   renderPlugins(); syncOutput();
 }
-function delPlugin(k) { delete state.plugins[k]; renderPlugins(); syncOutput(); }
+async function delPlugin(k) {
+  var go = await uiConfirm('删除插件配置「' + k + '」？');
+  if (!go) return;
+  delete state.plugins[k]; renderPlugins(); syncOutput();
+}
 function updPlugin(k, text) {
   try { state.plugins[k] = JSON.parse(text); syncOutput(); }
   catch (e) { /* 输入中间态 */ }
@@ -1429,6 +2360,8 @@ function importJson() {
   if (!raw) { showHelp('importHelp', '请先粘贴配置内容'); return; }
   try {
     var cfg = JSON.parse(raw);
+    // 合法但非对象（数组/字符串/数字等）的 JSON 不是配置 → 提前拦截，避免误导性的“已导入”
+    if (!isPlainObj(cfg)) { showHelp('importHelp', '配置应为一个 JSON 对象'); return; }
     // 兼容旧版 quark_config.json：去掉已废弃字段
     delete cfg.source;
     delete cfg.crontab;
@@ -1482,8 +2415,10 @@ function downloadJson() {
 /* ============================================================
    弹层
    ============================================================ */
-function openModal(title, html) {
+function openModal(title, html, sub) {
   document.getElementById('modalTitle').textContent = title;
+  var subEl = document.getElementById('modalSub');
+  if (subEl) subEl.textContent = sub || '';
   document.getElementById('modalBody').innerHTML = html || '';
   document.getElementById('modalMask').classList.add('open');
 }
@@ -1507,22 +2442,48 @@ function cfmResolve(v) {
   cfmResolveFn = null;
   if (fn) fn(out);
 }
-function cfmShow(msg, isAlert) {
+/* 确认/提示弹窗排版：首行渲染为主问句（左对齐加粗，删除/清空类着红），
+   “·”开头的行渲染为要点列表，其余行作为补充说明；
+   弹窗顶部色条按语义着色（确认=蓝 / 仅提示=橙 / 删除清空=红）。
+   cfmMsg 的文本语义与原纯文本一致（测试断言依赖）。 */
+function cfmRender(msg, isAlert) {
+  var lines = String(msg || '').split('\n');
+  var title = '', points = [], extra = [];
+  lines.forEach(function (raw) {
+    var l = raw.trim();
+    if (!l) return;
+    if (!title) { title = l; return; }
+    if (l.charAt(0) === '·' || l.charAt(0) === '-') { points.push(l.replace(/^[·-]\s*/, '')); return; }
+    extra.push(l);
+  });
+  var danger = /删除|清空/.test(title);
+  var h = '<div class="cfm-title' + (danger ? ' danger' : '') + '">' + esc(title) + '</div>';
+  if (points.length) {
+    h += '<ul class="cfm-points">' + points.map(function (p) {
+      return '<li><span class="pt-dot"></span>' + esc(p) + '</li>';
+    }).join('') + '</ul>';
+  }
+  if (extra.length) h += '<div class="cfm-extra">' + extra.map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('') + '</div>';
+  document.getElementById('cfmMsg').innerHTML = h;
+  var box = document.getElementById('cfmBox');
+  if (box) box.className = 'modal-box cfm-box' + (danger ? ' danger' : (isAlert ? ' warn' : ''));
+}
+function cfmShow(msg, isAlert, okText) {
   cfmIsPrompt = false;
   var mask = document.getElementById('cfmMask');
-  document.getElementById('cfmMsg').textContent = msg || '';
-  document.getElementById('cfmOk').textContent = isAlert ? '知道了' : '确定';
+  cfmRender(msg, isAlert);
+  document.getElementById('cfmOk').textContent = okText || (isAlert ? '知道了' : '确定');
   mask.classList.toggle('cfm-alert', !!isAlert);
   mask.classList.add('open');
   return new Promise(function (resolve) { cfmResolveFn = resolve; });
 }
 function uiAlert(msg) { return cfmShow(msg, true); }
-function uiConfirm(msg) { return cfmShow(msg, false); }
+function uiConfirm(msg, okText) { return cfmShow(msg, false, okText); }
 function uiPrompt(msg, initial) {
   cfmIsPrompt = true;
   var mask = document.getElementById('cfmMask');
   var inp = document.getElementById('cfmInput');
-  document.getElementById('cfmMsg').textContent = msg || '';
+  cfmRender(msg, false);
   document.getElementById('cfmOk').textContent = '导入';
   inp.style.display = 'block';
   inp.value = initial || '';
@@ -1614,7 +2575,7 @@ async function syncScripts() {
 async function showLog() {
   var c = qlCfg();
   if (!c.cron) { await uiAlert('请先在青龙连接区填写任务名称，才能找到要查日志的任务'); return; }
-  openModal('运行日志', '<div class="empty">读取中…</div>');
+  openModal('运行日志', '<div class="res-hero info"><span class="big">⏳</span>读取中…</div>');
   try {
     var tk = await getToken();
     var cl = await api('/crons?searchValue=' + encodeURIComponent(c.cron), { method: 'GET' }, tk);
@@ -1624,7 +2585,7 @@ async function showLog() {
       return (x.name || '').indexOf(c.cron) >= 0;
     });
     if (!crons.length) {
-      setModalBody('<div class="empty">未找到任务「' + esc(c.cron) + '」</div>');
+      setModalBody('<div class="res-hero err"><span class="big">⚠️</span>未找到任务「' + esc(c.cron) + '」</div>');
       return;
     }
     try {
@@ -1634,13 +2595,13 @@ async function showLog() {
       else if (r && r.data && typeof r.data.log === 'string') text = r.data.log;
       setModalBody(text
         ? '<pre class="logpre">' + esc(text) + '</pre>'
-        : '<div class="empty">暂无日志（任务可能还没运行过）</div>');
+        : '<div class="res-hero info"><span class="big">ℹ️</span>暂无日志（任务可能还没运行过）</div>');
     } catch (e) {
-      setModalBody('<div class="empty">当前青龙版本的 OpenAPI 不支持查日志：'
+      setModalBody('<div class="res-hero err"><span class="big">⚠️</span>当前青龙版本的 OpenAPI 不支持查日志：'
         + esc(String(e.message || e)) + '<br>请打开青龙面板查看。</div>');
     }
   } catch (e) {
-    setModalBody('<div class="empty">读取失败：' + esc(String(e.message || e)) + '</div>');
+    setModalBody('<div class="res-hero err"><span class="big">⚠️</span>读取失败：' + esc(String(e.message || e)) + '</div>');
   }
 }
 
@@ -1693,6 +2654,44 @@ async function findCronsByName(tk, name) {
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
 var runLogSeq = 0;
+
+/* 轮询任务日志并在弹窗实时展示，直到“程序结束”或超时（「执行」与「立即运行」共用） */
+async function pollRunLog(tk, cronId, seq, baseline, name) {
+  var log = '';
+  var started = !baseline;
+  var deadline = Date.now() + 150000;
+  while (Date.now() < deadline) {
+    await sleep(2500);
+    if (seq !== runLogSeq || !document.getElementById('singleRunMark')) return;
+    var text = '';
+    try {
+      var r = await api('/crons/' + cronId + '/log', { method: 'GET' }, tk);
+      if (r && typeof r.data === 'string') text = r.data;
+      else if (r && r.data && typeof r.data.log === 'string') text = r.data.log;
+    } catch (e) { text = ''; }
+    if (!text) continue;
+    if (!started) {
+      if (text === baseline) continue; /* 还是上一轮旧日志 */
+      started = true;
+    }
+    log = text;
+    var done = text.indexOf('程序结束') >= 0;
+    setModalBody('<div class="res-hero ' + (done ? 'ok' : 'info') + '" id="singleRunMark"><span class="big">'
+      + (done ? '✅' : '⏳') + '</span>' + (done ? '执行完成，日志：' : '任务运行中，实时日志：') + '</div>'
+      + '<pre class="logpre">' + esc(text) + '</pre>');
+    if (done) return;
+  }
+  setModalBody('<div class="res-hero info" id="singleRunMark"><span class="big">⏳</span>超过等待时限（大目录转存可能较慢），稍后可到青龙面板查看「' + esc(name) + '」的日志</div>'
+    + (log ? '<pre class="logpre">' + esc(log) + '</pre>' : ''));
+}
+/* 单任务执行步骤条：cur 为当前步骤下标，之前的步骤标完成 */
+function singleSteps(cur) {
+  var names = ['构建并推送单任务配置', '定位主任务的命令', '准备专用任务（建好即禁用，仅手动触发）', '触发并等待任务启动'];
+  return '<ul class="steps" id="singleRunMark">' + names.map(function (n, k) {
+    var cls = k < cur ? 'done' : (k === cur ? 'cur' : '');
+    return '<li class="' + cls + '"><span class="st-ico">' + (k < cur ? '✓' : (k === cur ? '' : String(k + 1))) + '</span>' + n + '</li>';
+  }).join('') + '</ul>';
+}
 async function runTask(i) {
   var t = state.tasklist[i];
   if (!t) return;
@@ -1700,16 +2699,18 @@ async function runTask(i) {
   var c = qlCfg();
   if (!c.base || !c.cid || !c.cs) { await uiAlert('请先填写青龙连接信息（地址 / Client ID / Client Secret）'); return; }
   if (!c.cron) { await uiAlert('请先在青龙连接区填写主任务名称（用于推导单任务命令）'); return; }
-  if (!(state.cookies || []).length) { await uiAlert('请先填写账号 Cookie，单任务执行需要真实凭据'); return; }
+  // 前置检查只认有内容的 Cookie 行：空字符串/纯空白行不算已填写凭据
+  var realCookies = (state.cookies || []).filter(function (c) { return String(c || '').trim(); });
+  if (!realCookies.length) { await uiAlert('请先填写账号 Cookie，单任务执行需要真实凭据'); return; }
   var go = await uiConfirm('把任务「' + (t.taskname || '未命名') + '」以独立配置推送到青龙并立即执行？\n\n'
     + '· 真实转存：已存在的文件自动跳过，转存完按当前推送设置发通知\n'
     + '· 跑在独立的 ' + singleCfgName(c) + ' 上，不修改主配置和定时任务\n'
     + '· 手动执行不受运行星期/截止日期限制（与原版一致）');
   if (!go) return;
-  openModal('单任务执行 · ' + (t.taskname || '未命名'), '<div class="empty" id="singleRunMark">准备中…</div>');
+  openModal('单任务执行', '<div class="res-hero info" id="singleRunMark"><span class="big">⏳</span>准备中…</div>', t.taskname || '未命名');
   var seq = ++runLogSeq;
   try {
-    setModalBody('<div class="empty" id="singleRunMark">① 构建并推送单任务配置…</div>');
+    setModalBody(singleSteps(0));
     var tk = await getToken();
     var cfg = buildSingleConfig(i);
     if (!cfg) throw new Error('任务信息不完整，无法构建单任务配置');
@@ -1720,14 +2721,16 @@ async function runTask(i) {
     if (raw.trim()) await putQlFile(singleC, tk, content, raw);
     else await postQlFile(singleC, tk, content);
 
-    setModalBody('<div class="empty" id="singleRunMark">② 定位主任务「' + esc(c.cron) + '」的命令…</div>');
+    setModalBody(singleSteps(1));
     var mains = await findCronsByName(tk, c.cron);
     if (!mains.length) throw new Error('未找到主任务「' + c.cron + '」，无法推导单任务命令');
     var cmd = deriveSingleCommand(mains[0].command, c);
     if (!cmd) throw new Error('主任务命令为空，无法推导单任务命令');
-    var schedule = mains[0].schedule || '0 0 * * *';
+    /* 纯手动任务：@once（2026-12-27 实测本青龙 open API 接受，面板上的手动
+     * 任务如 ChinaMNOs更新 即此写法）。不抄主任务规则，避免误启用后周期执行 */
+    var schedule = '@once';
 
-    setModalBody('<div class="empty" id="singleRunMark">③ 准备单任务专用任务（建好即禁用，仅手动触发）…</div>');
+    setModalBody(singleSteps(2));
     var sName = singleCronName(c);
     var singles = await findCronsByName(tk, sName);
     var cronId = null;
@@ -1744,19 +2747,17 @@ async function runTask(i) {
       }
     } else {
       var created = null;
+      var singleBase = { name: sName, command: cmd, schedule: schedule };
       try {
-        created = await api('/crons', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: sName, command: cmd, schedule: schedule, status: 0 })
-        }, tk);
+        /* 标签让专用任务也进本面板的过滤列表；字段名随版本：labels 优先，tags 回退 */
+        created = await cronPostCreate(tk, singleBase, { labels: [QAS_CRON_TAG] });
       } catch (e) {
-        /* 旧版青龙不认 status 字段时去掉重试 */
-        created = await api('/crons', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: sName, command: cmd, schedule: schedule })
-        }, tk);
+        try {
+          created = await cronPostCreate(tk, singleBase, { tags: [QAS_CRON_TAG] });
+        } catch (e2) {
+          /* 标签也写不进的最终降级：任务照常创建，只是不进本面板列表 */
+          created = await cronPostCreate(tk, singleBase, null);
+        }
       }
       var obj = created && created.data;
       cronId = (obj && obj.id != null) ? obj.id : null;
@@ -1784,41 +2785,16 @@ async function runTask(i) {
       else if (b && b.data && typeof b.data.log === 'string') baseline = b.data.log;
     } catch (e) { baseline = ''; }
 
-    setModalBody('<div class="empty" id="singleRunMark">④ 已触发，等待任务启动…</div>');
+    setModalBody(singleSteps(3));
     await api('/crons/run', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify([cronId])
     }, tk);
 
-    var log = '';
-    var started = !baseline;
-    var deadline = Date.now() + 150000;
-    while (Date.now() < deadline) {
-      await sleep(2500);
-      if (seq !== runLogSeq || !document.getElementById('singleRunMark')) return;
-      var text = '';
-      try {
-        var r = await api('/crons/' + cronId + '/log', { method: 'GET' }, tk);
-        if (r && typeof r.data === 'string') text = r.data;
-        else if (r && r.data && typeof r.data.log === 'string') text = r.data.log;
-      } catch (e) { text = ''; }
-      if (!text) continue;
-      if (!started) {
-        if (text === baseline) continue; /* 还是上一轮旧日志 */
-        started = true;
-      }
-      log = text;
-      var done = text.indexOf('程序结束') >= 0;
-      setModalBody('<div class="empty" id="singleRunMark">'
-        + (done ? '执行完成，日志：' : '任务运行中，实时日志：') + '</div>'
-        + '<pre class="logpre">' + esc(text) + '</pre>');
-      if (done) return;
-    }
-    setModalBody('<div class="empty" id="singleRunMark">超过等待时限（大目录转存可能较慢），稍后可到青龙面板查看「' + esc(sName) + '」的日志</div>'
-      + (log ? '<pre class="logpre">' + esc(log) + '</pre>' : ''));
+    await pollRunLog(tk, cronId, seq, baseline, sName);
   } catch (e) {
-    setModalBody('<div class="empty" id="singleRunMark">执行失败：' + esc(String(e.message || e)) + '</div>');
+    setModalBody('<div class="res-hero err" id="singleRunMark"><span class="big">⚠️</span>执行失败：' + esc(String(e.message || e)) + '</div>');
   }
 }
 
@@ -1840,8 +2816,8 @@ async function pvFetch(i, fid) {
   }
   if (!ck) ck = cks[0] || '';
   if (!ck) { await uiAlert('请先填写账号 Cookie（第一个含 __uid 的账号执行转存）'); return; }
-  if (fid) setModalBody('<div class="empty">正在进入目录…</div>');
-  else openModal('任务预览 · ' + (t.taskname || '未命名'), '<div class="empty">正在请求夸克分享内容…</div>');
+  if (fid) setModalBody('<div class="res-hero info"><span class="big">⏳</span>正在进入目录…</div>');
+  else openModal('任务预览', '<div class="res-hero info"><span class="big">⏳</span>正在请求夸克分享内容…</div>', t.taskname || '未命名');
   try {
     var mrOut = {};
     Object.keys(PRESETS).forEach(function (k) { mrOut[k] = PRESETS[k]; });
@@ -1860,12 +2836,12 @@ async function pvFetch(i, fid) {
     });
     var r = await res.json();
     if (!r.ok) {
-      setModalBody('<div class="empty">' + esc(r.message || '预览失败') + '</div>');
+      setModalBody('<div class="res-hero err"><span class="big">⚠️</span>' + esc(r.message || '预览失败') + '</div>');
       return;
     }
     renderPreview(r, i);
   } catch (e) {
-    setModalBody('<div class="empty">预览失败：' + esc(String(e.message || e)) + '</div>');
+    setModalBody('<div class="res-hero err"><span class="big">⚠️</span>预览失败：' + esc(String(e.message || e)) + '</div>');
   }
 }
 
@@ -1916,10 +2892,10 @@ function renderPreview(r, i) {
   }
   /* 统计徽章 */
   h += '<div class="pv-stats">'
-    + '<span class="pv-chip mut">共 ' + r.total + ' 项</span>'
-    + '<span class="pv-chip ok">命中转存 ' + r.matched + '</span>'
-    + (skip ? '<span class="pv-chip warn">重名跳过 ' + skip + '</span>' : '')
-    + (miss ? '<span class="pv-chip mut">不转存 ' + miss + '</span>' : '')
+    + '<span class="pv-stat mut">共 <b>' + r.total + '</b> 项</span>'
+    + '<span class="pv-stat ok">命中转存 <b>' + r.matched + '</b></span>'
+    + (skip ? '<span class="pv-stat warn">重名跳过 <b>' + skip + '</b></span>' : '')
+    + (miss ? '<span class="pv-stat mut">不转存 <b>' + miss + '</b></span>' : '')
     + '</div>';
   h += '<div class="pv-dir">'
     + '<span class="pv-lbl">保存目录</span><span class="pv-pathv">' + esc(r.savepath) + '</span>'
@@ -1941,7 +2917,9 @@ function renderPreview(r, i) {
     } else if (f.dir) {
       res = '<span class="pv-res dir">目录</span><span class="dim">目录本身不改名</span>';
     } else if (f.exists) {
-      res = '<span class="pv-res skip">跳过</span><span class="dim">已有同名：' + esc(f.exists) + '</span>';
+      // 优先展示完整文件名（含扩展名，新中继的 exists_full）；
+      // 旧中继只有去扩展名的主干 exists → 回退展示，两者都不为空才走到这里
+      res = '<span class="pv-res skip">跳过</span><span class="dim">已有同名：' + esc(f.exists_full || f.exists) + '</span>';
     } else {
       res = '<span class="pv-res ok">转存</span><span class="pv-name">' + esc(f.re_name || f.name) + '</span>';
     }
@@ -1958,6 +2936,112 @@ function renderPreview(r, i) {
 /* ============================================================
    初始化
    ============================================================ */
+/* ---------- 页签切换与卡片折叠（状态记在 localStorage） ---------- */
+var QAS_TAB_NAMES = ['cfg', 'adv', 'ql'];
+function switchTab(name) {
+  if (QAS_TAB_NAMES.indexOf(name) < 0) return;
+  QAS_TAB_NAMES.forEach(function (k) {
+    var pane = document.getElementById('pane-' + k);
+    var btn = document.getElementById('navBtn' + k.charAt(0).toUpperCase() + k.slice(1));
+    if (pane) pane.classList[k === name ? 'add' : 'remove']('on');
+    if (btn) btn.classList[k === name ? 'add' : 'remove']('on');
+  });
+  try { localStorage.setItem('qas_tab', name); } catch (e) {}
+}
+/* 左侧导航收起/展开（状态记在 localStorage） */
+function toggleNav() {
+  var nav = document.getElementById('sideNav');
+  if (!nav) return;
+  var folded = nav.classList.toggle('folded');
+  if (document.body && document.body.classList) {
+    document.body.classList.toggle('navfolded', folded);
+  }
+  var fb = document.getElementById('navFold');
+  if (fb) fb.textContent = folded ? '▶' : '◀ 收起';
+  try { localStorage.setItem('qas_nav_folded', folded ? '1' : '0'); } catch (e) {}
+}
+function restoreNav() {
+  var v = '0';
+  try { v = localStorage.getItem('qas_nav_folded') || '0'; } catch (e) {}
+  if (v === '1') toggleNav();
+}
+/* 悬浮按钮组：全部复用页签里的既有功能（pushToQl/pullFromQl/testQl/showLog/
+   cronRunOnce），结束后把 qlStatus/qlHelp 的结果汇总成弹窗反馈（不依赖青龙
+   页签里的状态栏是否可见）；esc 复用页面已有的转义函数 */
+function fabResult(title) {
+  var st = document.getElementById('qlStatus');
+  var help = document.getElementById('qlHelp');
+  var msg = st && st.textContent ? st.textContent.trim() : '';
+  if (!msg) return;
+  var ok = st && st.className.indexOf('ok') >= 0;
+  var cancel = msg.indexOf('取消') >= 0;
+  var icon = ok ? '✅' : (cancel ? 'ℹ️' : '⚠️');
+  var cls = ok ? 'ok' : (cancel ? 'info' : 'err');
+  var detail = help && help.textContent ? help.textContent.trim() : '';
+  openModal(title,
+    '<div class="res-hero ' + cls + '"><span class="big">' + icon + '</span>' + esc(msg) + '</div>'
+    + (detail ? '<div class="res-detail">' + esc(detail) + '</div>' : '')
+    + '<div class="res-foot">详细状态见左侧「青龙任务」页签。</div>');
+}
+async function fabWrap(id, fn) {
+  var btn = document.getElementById(id);
+  if (btn) btn.disabled = true;
+  try { await fn(); } finally { if (btn) btn.disabled = false; }
+}
+async function fabPush() { await fabWrap('fabPush', pushToQl); fabResult('推送结果'); }
+async function fabTest() { await fabWrap('fabTest', testQl); fabResult('连接测试'); }
+async function fabPull() { await fabWrap('fabPull', pullFromQl); fabResult('读取结果'); }
+async function fabLog() { await fabWrap('fabLog', showLog); }
+/* 立即运行主任务：按「任务名称」在任务缓存里找（口径同 cronIsMain，名称包含
+   即命中）；缓存为空先刷新一次再找。运行过程/日志弹窗由 cronRunOnce 自己负责 */
+function fabFindMain(c) {
+  for (var i = 0; i < cronTaskCache.length; i++) {
+    if ((cronTaskCache[i].name || '').indexOf(c.cron) >= 0) return i;
+  }
+  return -1;
+}
+async function fabRun() {
+  var c = qlCfg();
+  if (!c.cron) { await uiAlert('请先在青龙连接区填写「任务名称」，才能确定要运行的主任务'); return; }
+  await fabWrap('fabRun', async function () {
+    var idx = fabFindMain(c);
+    if (idx < 0) await cronRefresh();
+    idx = fabFindMain(c);
+    if (idx < 0) {
+      await uiAlert('青龙上未找到名称包含「' + c.cron + '」的任务。\n· 可先在「定时任务」页签刷新或新建主任务\n· 主任务按「任务名称」包含匹配');
+      return;
+    }
+    await cronRunOnce(idx);
+  });
+}
+/* 点卡片标题收起/展开；收起状态跨刷新记住 */
+function toggleCard(id) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.classList.toggle('collapsed');
+  try {
+    var ids = [];
+    document.querySelectorAll('.card').forEach(function (c) {
+      if (c.id && c.classList.contains('collapsed')) ids.push(c.id);
+    });
+    localStorage.setItem('qas_collapsed', JSON.stringify(ids));
+  } catch (e) {}
+}
+function restoreTabs() {
+  var tab = 'cfg';
+  try { tab = localStorage.getItem('qas_tab') || 'cfg'; } catch (e) {}
+  switchTab(tab);
+  try {
+    var ids = JSON.parse(localStorage.getItem('qas_collapsed') || '[]');
+    if (Array.isArray(ids)) {
+      ids.forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.classList.add('collapsed');
+      });
+    }
+  } catch (e) {}
+}
+
 function renderAll() {
   renderCookies();
   renderTasks();
@@ -1967,14 +3051,31 @@ function renderAll() {
 }
 
 (function init() {
+  // 左侧导航/页签/卡片折叠恢复 + 标题点击折叠（放在最前，避免首屏跳动）
+  restoreTabs();
+  restoreNav();
+  // 任务搜索/分组视图偏好恢复（查询词不恢复）
+  try {
+    if (localStorage.getItem('qas_task_view') === 'group') {
+      taskView = 'group';
+      var gv = document.getElementById('tkGroupView');
+      if (gv) gv.checked = true;
+    }
+  } catch (e) {}
+  document.querySelectorAll('.card').forEach(function (c) {
+    var h = c.querySelector('h2');
+    if (h) h.addEventListener('click', function () { toggleCard(c.id); });
+  });
+
   // 青龙参数
   var boot = window.__QAS_CFG || null;
   if (boot) {
     loadQlCfg(boot);
     maybeAutoPull();
+    maybeAutoCronRefresh();
   } else {
     fetch('/_cfg').then(function (r) { return r.json(); })
-      .then(function (c) { loadQlCfg(c); maybeAutoPull(); }).catch(function () {});
+      .then(function (c) { loadQlCfg(c); maybeAutoPull(); maybeAutoCronRefresh(); }).catch(function () {});
   }
   // 用户手动动过表单后，自动读取不再覆盖其输入
   ['input', 'change'].forEach(function (ev) {
@@ -1991,6 +3092,10 @@ function renderAll() {
   document.getElementById('pushExtra').addEventListener('input', syncOutput);
 
   renderAll();
+
+  // 新建主任务表单的模板下拉选项
+  var cronNewTpl = document.getElementById('cronNewTpl');
+  if (cronNewTpl) cronNewTpl.innerHTML = cronTplOptionsHtml();
 
   // 关闭页面时通知中继退出
   window.addEventListener('pagehide', function () {

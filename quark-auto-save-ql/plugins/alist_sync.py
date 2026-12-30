@@ -12,6 +12,7 @@ class Alist_sync:
         "url": "",  # Alist服务器URL
         "token": "",  # Alist服务器Token
         "quark_storage_id": "",  # Alist 服务器夸克存储 ID
+        "quark_mount_subdir": "",  # 夸克存储挂载的子目录路径（挂载非根目录时填写，如 /影视；挂载根目录留空）
         "save_storage_id": "",  # Alist 服务器同步的存储 ID
         "tv_mode": "",  # TV库模式，填入非0值开启
         # TV库模式说明：
@@ -21,6 +22,8 @@ class Alist_sync:
     }
     is_active = False
     # 缓存参数
+    quark_mount_subdir = ""  # 夸克侧挂载的子目录路径（default_config 未提供时的兜底）
+    quark_subdir = ""  # 本次运行实际换算用的挂载子目录（挂载根目录时为空）
 
     default_task_config = {
         "enable": False,  # 当前任务开关，
@@ -100,10 +103,27 @@ class Alist_sync:
             return 0
         quark_mount_root_path = re.sub(r".*root_folder_id\":\"", "", data["addition"])
         quark_mount_root_path = re.sub(r"\",.*", "", quark_mount_root_path)
+        self.quark_subdir = ""
         if quark_mount_root_path != "0" and quark_mount_root_path != "":
-            print(f"Alist同步: 存储{self.quark_storage_id}挂载的目录非夸克根目录❌")
-            return 0
+            # 挂载的不是夸克根目录：按 quark_mount_subdir（挂载的子目录路径）换算源路径
+            sub = str(self.quark_mount_subdir or "").strip()
+            if not sub:
+                print(f"Alist同步: 存储{self.quark_storage_id}挂载的目录非夸克根目录❌ 请在插件全局配置中填写 quark_mount_subdir（该存储挂载的夸克子目录路径，如 /影视）")
+                return 0
+            if not sub.startswith("/"):
+                sub = "/" + sub
+            self.quark_subdir = sub.rstrip("/")
+            print(f"Alist同步: 挂载子目录模式，源路径将剥掉前缀 {self.quark_subdir}")
         self.quark_mount_path = data["mount_path"]
+
+        # 初始化夸克目录（挂载子目录模式时先剥掉前缀，得到相对挂载点的路径）
+        savepath = task["savepath"]
+        if self.quark_subdir:
+            if savepath == self.quark_subdir or savepath.startswith(self.quark_subdir + "/"):
+                savepath = savepath[len(self.quark_subdir):]
+            else:
+                print(f"Alist同步: 任务保存路径 {savepath} 不在挂载目录 {self.quark_subdir} 内，跳过同步")
+                return 0
 
         # 获取保存路径的挂载根目录
         if self.save_storage_id != 0:
@@ -112,7 +132,7 @@ class Alist_sync:
 
         # 保存的目录初始化
         if task["addition"]["alist_sync"]["save_path"] == "":
-            self.save_path = f"{self.save_mount_path}/{task['savepath']}"
+            self.save_path = f"{self.save_mount_path}/{savepath}"
         else:
             self.save_path = task["addition"]["alist_sync"]["save_path"]
             if not task["addition"]["alist_sync"]["full_path_mode"]:
@@ -157,8 +177,7 @@ class Alist_sync:
         else:
             self.verify_path = self.save_path
 
-        # 初始化夸克目录
-        self.source_path = f"{self.quark_mount_path}/{task['savepath']}"
+        self.source_path = f"{self.quark_mount_path}/{savepath}"
         # 初始化任务名
         self.taskname = f"{task['taskname']}"
 
