@@ -2290,7 +2290,7 @@ async function test34_aiRegexAssistant() {
       && previewBodies[0].task.replace === '',
     JSON.stringify(previewBodies[0] && previewBodies[0].task));
   check('弹窗标题与意图表单渲染（3 个文件名）',
-    sb.document.getElementById('modalTitle').textContent === 'AI 正则助手'
+    sb.document.getElementById('modalTitle').textContent === 'AI 助手'
       && sb.document.getElementById('modalBody').innerHTML.indexOf('id="aiIntent"') >= 0
       && sb.document.getElementById('modalBody').innerHTML.indexOf('aiGenerate()') >= 0
       && sb.document.getElementById('modalBody').innerHTML.indexOf('已读取 <b>3</b> 个') >= 0);
@@ -2336,7 +2336,7 @@ async function test34_aiRegexAssistant() {
   /* 错误路径 1：AI 返回 ok:false → 结果区显示可读提示 */
   var sb2 = loadPage({ fetch: fetchRouter([
     { url: '/quark/preview', body: { ok: true, list: [{ name: 'EP01.mp4' }], paths: [] } },
-    { url: '/ai/regex', body: { ok: false, message: 'AI API Key 尚未配置：请到「进阶设置 → AI 正则助手」卡片填写' } },
+    { url: '/ai/regex', body: { ok: false, message: 'AI API Key 尚未配置：请到「AI 助手」卡片填写' } },
   ]) });
   fillCommonForm(sb2);
   await sb2.aiRegexTask(0);
@@ -2401,7 +2401,8 @@ async function test35_aiIntentPresets() {
 
   /* loadQlCfg：非法项过滤 + 上次意图回填 + 卡片渲染 */
   sb.loadQlCfg({ ai_intents: ['只要 mp4 视频', '', 42, '<img src=x onerror=alert(1)>'],
-                 ai_last_intent: '上次意图A', ai_prompt: '自定义系统提示词' });
+                 ai_last_intent: '上次意图A', ai_prompt: '自定义系统提示词',
+                 tmdb_group_rule: '日漫/日剧/电影', tmdb_proxy: 'http://127.0.0.1:7890' });
   check('loadQlCfg：过滤空串/非字符串，保留合法意图',
     sb.AI_INTENTS.length === 2 && sb.AI_INTENTS[0] === '只要 mp4 视频',
     JSON.stringify(sb.AI_INTENTS));
@@ -2410,6 +2411,14 @@ async function test35_aiIntentPresets() {
     sb.document.getElementById('aiPrompt').value === '自定义系统提示词');
   check('aiCfg：系统提示词随 AI 卡片一并保存',
     sb.aiCfg().ai_prompt === '自定义系统提示词');
+  check('loadQlCfg：分组生成规则回填输入框',
+    sb.document.getElementById('tmdbGroupRule').value === '日漫/日剧/电影');
+  check('aiCfg：分组生成规则随 AI 卡片一并保存',
+    sb.aiCfg().tmdb_group_rule === '日漫/日剧/电影');
+  check('loadQlCfg：TMDB 代理回填输入框',
+    sb.document.getElementById('tmdbProxy').value === 'http://127.0.0.1:7890');
+  check('aiCfg：TMDB 代理随 AI 卡片一并保存',
+    sb.aiCfg().tmdb_proxy === 'http://127.0.0.1:7890');
 
   /* 填入默认按钮：拉取 /ai/prompt 填入输入框 + 触发防抖保存 */
   sb.aiPromptFillDefault();
@@ -2418,6 +2427,14 @@ async function test35_aiIntentPresets() {
     sb.document.getElementById('aiPrompt').value === '内置默认提示词XYZ');
   check('填入后触发防抖保存（ai_prompt 随卡片提交 /_cfg）',
     cfgBodies.some(function (b) { return b.ai_prompt === '内置默认提示词XYZ'; }),
+    JSON.stringify(cfgBodies));
+  /* 影视识别提示词的填入默认按钮：拉取 /ai/prompt?type=tmdb 填入识别提示词输入框 */
+  sb.tmdbPromptFillDefault();
+  await flush(450);
+  check('填入默认按钮（影视识别）：默认提示词填入识别提示词输入框',
+    sb.document.getElementById('tmdbPrompt').value === '内置默认提示词XYZ');
+  check('填入后触发防抖保存（tmdb_prompt 随卡片提交 /_cfg）',
+    cfgBodies.some(function (b) { return b.tmdb_prompt === '内置默认提示词XYZ'; }),
     JSON.stringify(cfgBodies));
   var listHtml = sb.document.getElementById('aiIntentList').innerHTML;
   check('卡片渲染：恶意意图转义、onclick 只传下标（防注入）',
@@ -2590,6 +2607,182 @@ async function test36_aiPreviewOnly() {
     nhtml.indexOf('aiApplyOverride()') < 0 && nhtml.indexOf('尚未写入任务') < 0);
 }
 
+/* 用例 37：AI 影视识别 —— aiTmdbTask 读取分享文件名（正则置空，读取失败
+ * 不挡识别）、/ai/tmdb 请求体带任务名与文件名、结果渲染（识别摘要、季核对
+ * 结论、tmdb 徽章、三字段预览行、逐项应用/全部应用/重新生成按钮）、
+ * tmdbApplyField 单独回写所选字段、tmdbApply 全部回写（候选无分组时清掉旧
+ * group）、AI 卡片有路径格式/识别提示词输入框、无链接任务直接用任务名识别
+ * （剧集路径含 Season）、错误路径（ok:false 可读提示 / 网络异常 /
+ * 无标题无链接前置提醒） */
+async function test37_aiTmdbRecognize() {
+  console.log('[用例37] AI 影视识别：读文件名 → TMDB 匹配 → 填入保存路径');
+  var previewBodies = [];
+  var tmdbBodies = [];
+  var routes = [
+    { url: '/quark/preview', body: function (url, opts) {
+        previewBodies.push(JSON.parse((opts && opts.body) || '{}'));
+        return { ok: true, list: [
+          { name: '流浪地球.2019.2160p.WEB-DL.mkv', dir: false, match: true },
+          { name: '海报.jpg', dir: false, match: false }
+        ], paths: [], total: 2 };
+      } },
+    { url: '/ai/tmdb', body: function (url, opts) {
+        tmdbBodies.push(JSON.parse((opts && opts.body) || '{}'));
+        return { ok: true,
+          extracted: { name: '流浪地球', year: '2019', type: 'movie', season: 1, group: '科幻电影' },
+          steps: ['AI 提取片名：《流浪地球》电影（2019）',
+            'TMDB 搜索「流浪地球」（2019 年）：找到 2 个候选'],
+          results: [
+            { tmdb_id: 390043, name: '流浪地球', year: '2019', type: 'movie', group: '科幻电影',
+              taskname: '流浪地球 (2019)',
+              savepath: '/电影/流浪地球 (2019) [tmdbid-390043]/' },
+            { tmdb_id: 693134, name: '流浪地球2', year: '2023', type: 'movie', group: '科幻电影',
+              taskname: '流浪地球2 (2023)',
+              savepath: '/电影/流浪地球2 (2023) [tmdbid-693134]/' }
+          ] };
+      } },
+  ];
+  var sb = loadPage({ fetch: fetchRouter(routes) });
+  fillCommonForm(sb);
+  var err = null;
+  try { await sb.aiTmdbTask(0); } catch (e) { err = e; }
+  await flush();
+  check('aiTmdbTask 正常完成（不抛异常）', !err, err && err.stack);
+  check('读取文件名走 /quark/preview 且 pattern/replace 置空',
+    previewBodies.length === 1 && previewBodies[0].task.pattern === ''
+      && previewBodies[0].task.replace === '',
+    JSON.stringify(previewBodies[0] && previewBodies[0].task));
+  check('/ai/tmdb 请求体带任务名与文件名（含非视频文件）',
+    tmdbBodies.length === 1 && tmdbBodies[0].taskname === '测试剧'
+      && tmdbBodies[0].names.length === 2
+      && tmdbBodies[0].names[0] === '流浪地球.2019.2160p.WEB-DL.mkv',
+    JSON.stringify(tmdbBodies[0] || {}));
+  check('弹窗标题为「AI 影视识别」',
+    sb.document.getElementById('modalTitle').textContent === 'AI 影视识别');
+  var html = sb.document.getElementById('modalBody').innerHTML;
+  check('结果渲染：识别摘要（片名 / 电影 / 年份）',
+    html.indexOf('流浪地球') >= 0 && html.indexOf('电影') >= 0 && html.indexOf('2019') >= 0,
+    html);
+  check('结果渲染：tmdb 徽章 + 规范路径 + 每条候选可选用',
+    html.indexOf('tmdb-390043') >= 0
+      && html.indexOf('/电影/流浪地球 (2019) [tmdbid-390043]/') >= 0
+      && html.indexOf('tmdbApply(0)') >= 0 && html.indexOf('tmdbApply(1)') >= 0,
+    html);
+  check('结果渲染：候选三字段预览行（任务名称/任务分组/保存路径）',
+    html.indexOf('任务名称') >= 0 && html.indexOf('<b>流浪地球 (2019)</b>') >= 0
+      && html.indexOf('任务分组') >= 0 && html.indexOf('<b>科幻电影</b>') >= 0
+      && html.indexOf('保存路径') >= 0, html);
+  check('结果渲染：逐项应用 + 全部应用按钮',
+    html.indexOf("tmdbApplyField(0, 'taskname')") >= 0
+      && html.indexOf("tmdbApplyField(0, 'savepath')") >= 0
+      && html.indexOf('全部应用') >= 0, html);
+  check('结果渲染：全部应用与重新生成同排等宽按钮',
+    html.indexOf('重新生成') >= 0 && html.indexOf('aiTmdbTask(0)') >= 0
+      && html.indexOf('display:flex;gap:8px;margin:6px 0 0') >= 0, html);
+  check('结果渲染：识别过程 steps 逐步展示',
+    html.indexOf('识别过程') >= 0 && html.indexOf('AI 提取片名') >= 0
+      && html.indexOf('TMDB 搜索') >= 0, html);
+  check('结果渲染：每个候选带 TMDB 链接按钮（movie 类型）',
+    html.indexOf('themoviedb.org/movie/390043') >= 0
+      && html.indexOf('themoviedb.org/movie/693134') >= 0, html);
+  check('结果渲染：摘要带分组徽章', html.indexOf('科幻电影') >= 0, html);
+  check('AI 卡片存在路径格式、分组规则与识别提示词输入框',
+    !!sb.document.getElementById('tmdbPath') && !!sb.document.getElementById('tmdbGroupRule')
+      && !!sb.document.getElementById('tmdbPrompt'),
+    'tmdbPath/tmdbGroupRule/tmdbPrompt 缺失');
+
+  /* 逐项应用：只回写所选字段，其余不动，弹窗不关闭 */
+  sb.state.tasklist[0].group = '旧分组';
+  var spBefore = sb.state.tasklist[0].savepath;
+  sb.tmdbApplyField(1, 'taskname');
+  check('tmdbApplyField：仅任务名称回写，分组与路径不动、弹窗保持打开',
+    sb.state.tasklist[0].taskname === '流浪地球2 (2023)'
+      && sb.state.tasklist[0].group === '旧分组'
+      && sb.state.tasklist[0].savepath === spBefore
+      && sb.document.getElementById('modalBody').innerHTML.indexOf('已应用 ✓') >= 0,
+    JSON.stringify(sb.state.tasklist[0]));
+  sb.tmdbApplyField(1, 'group');
+  check('tmdbApplyField：单独应用分组',
+    sb.state.tasklist[0].group === '科幻电影', JSON.stringify(sb.state.tasklist[0]));
+
+  /* 全部应用第二候选：一次回写任务名称 + 分组 + 保存路径 */
+  sb.tmdbApply(1);
+  check('tmdbApply：所选候选的规范路径回写任务 savepath',
+    sb.state.tasklist[0].savepath === '/电影/流浪地球2 (2023) [tmdbid-693134]/',
+    JSON.stringify(sb.state.tasklist[0]));
+  check('tmdbApply：候选任务名回写任务 taskname',
+    sb.state.tasklist[0].taskname === '流浪地球2 (2023)',
+    JSON.stringify(sb.state.tasklist[0]));
+  check('tmdbApply：分组回写任务 group',
+    sb.state.tasklist[0].group === '科幻电影', JSON.stringify(sb.state.tasklist[0]));
+  check('tmdbApply：越界下标安全返回', sb.tmdbApply(9) === undefined);
+
+  /* 无分享链接：直接用任务名识别，不发 preview；剧集路径含 Season */
+  var preview2 = [];
+  var sb2 = loadPage({ fetch: fetchRouter([
+    { url: '/quark/preview', body: function () { preview2.push(1); return { ok: true, list: [], paths: [] }; } },
+    { url: '/ai/tmdb', body: { ok: true,
+      extracted: { name: '测试剧', year: '2021', type: 'tv', season: 2 },
+      season_check: { tmdb_id: 123, season: 1, reason: '文件名集号为绝对集数编号' },
+      results: [{ tmdb_id: 123, name: '测试剧', year: '2020', type: 'tv', checked: true,
+        taskname: '测试剧',
+        savepath: '/剧集/测试剧 (2020) [tmdbid-123]/Season 01/' }] } },
+  ]) });
+  sb2.state.tasklist.push({ taskname: '测试剧 第二季', shareurl: '', savepath: '/t',
+    pattern: '', replace: '' });
+  await sb2.aiTmdbTask(0);
+  await flush();
+  check('无链接任务：不发 preview 请求，直接识别',
+    preview2.length === 0, JSON.stringify(preview2));
+  var html2 = sb2.document.getElementById('modalBody').innerHTML;
+  check('剧集渲染：摘要含「剧集 第2季」（第一轮提取）',
+    html2.indexOf('剧集 第2季') >= 0, html2);
+  check('剧集渲染：季核对结论（修正为第1季 + 判定依据 + 已核对徽章）',
+    html2.indexOf('季核对') >= 0 && html2.indexOf('第1季') >= 0
+      && html2.indexOf('绝对集数编号') >= 0
+      && html2.indexOf('✓ 季已核对') >= 0, html2);
+  check('剧集渲染：路径用核对后的 Season 01（补零）',
+    html2.indexOf('/Season 01/') >= 0, html2);
+
+  /* 候选无分组：应用后清掉任务旧 group */
+  sb2.tmdbApply(0);
+  check('tmdbApply：剧集候选任务名回写（仅片名，不带第n季）',
+    sb2.state.tasklist[0].taskname === '测试剧',
+    JSON.stringify(sb2.state.tasklist[0]));
+  check('tmdbApply：候选无分组时清掉旧 group',
+    sb2.state.tasklist[0].group === undefined, JSON.stringify(sb2.state.tasklist[0]));
+
+  /* 错误路径 1：ok:false → 弹窗显示上游 message */
+  var sb3 = loadPage({ fetch: fetchRouter([
+    { url: '/ai/tmdb', body: { ok: false, message: 'TMDB API Key 尚未配置：请到「AI 助手」卡片填写' } },
+  ]) });
+  sb3.state.tasklist.push({ taskname: 'T3', shareurl: '', savepath: '/t3', pattern: '', replace: '' });
+  await sb3.aiTmdbTask(0);
+  await flush();
+  check('ok:false：弹窗显示可读提示（含卡片指引）',
+    sb3.document.getElementById('modalBody').innerHTML.indexOf('尚未配置') >= 0
+      && sb3.document.getElementById('modalBody').innerHTML.indexOf('res-hero err') >= 0);
+
+  /* 错误路径 2：网络异常 → 请求失败提示 */
+  var sb4 = loadPage({ fetch: fetchRouter([
+    { url: '/ai/tmdb', reject: '网络断了' },
+  ]) });
+  sb4.state.tasklist.push({ taskname: 'T4', shareurl: '', savepath: '/t4', pattern: '', replace: '' });
+  await sb4.aiTmdbTask(0);
+  await flush();
+  check('网络异常：弹窗显示请求失败提示',
+    sb4.document.getElementById('modalBody').innerHTML.indexOf('请求失败') >= 0);
+
+  /* 错误路径 3：无链接且无任务名 → 前置提醒，不发请求 */
+  var sb5 = loadPage();
+  sb5.state.tasklist.push({ taskname: '', shareurl: '', savepath: '/t5', pattern: '', replace: '' });
+  var p5 = sb5.aiTmdbTask(0);
+  await answerDialog(sb5, true);
+  await p5;
+  check('无链接无任务名：前置提醒（不发请求）',
+    lastDialogMsg(sb5).indexOf('分享链接或任务名') >= 0);
+}
+
 /* ---------- 执行 ---------- */
 console.log('夸克配置工具 · 页面逻辑自检（源文件：qas_config_builder.html）\n');
 const allTests = [test1_validateNoThrow, test2_duplicateName, test3_regressionSimulation,
@@ -2603,7 +2796,7 @@ const allTests = [test1_validateNoThrow, test2_duplicateName, test3_regressionSi
   test26_autoCronRefreshOnBoot, test27_singleCronOnce, test28_tabSwitchAndCardCollapse,
   test29_fabPush, test30_runOnceConfigDiff, test31_fabGroup, test32_taskSearchAndGroup,
   test33_additionEditor, test34_aiRegexAssistant, test35_aiIntentPresets,
-  test36_aiPreviewOnly];
+  test36_aiPreviewOnly, test37_aiTmdbRecognize];
 
 (async function run() {
   for (const t of allTests) {

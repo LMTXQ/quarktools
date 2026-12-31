@@ -46,6 +46,7 @@
     gap: 8px;
   }
   .card .hint { color: var(--muted); font-size: 12px; margin: 0 0 14px; }
+  .card .sec { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .5px; margin: 16px 0 8px; padding-top: 12px; border-top: 1px dashed var(--line); }
   .grid { display: grid; gap: 12px; }
   .g2 { grid-template-columns: 1fr 1fr; }
   .g3 { grid-template-columns: repeat(3, 1fr); }
@@ -519,10 +520,11 @@
     </div>
   </div>
 
-  <!-- ========== AI 正则助手 ========== -->
+  <!-- ========== AI 助手 ========== -->
   <div class="card" id="cardAi">
-    <h2>AI 正则助手</h2>
-    <p class="hint">在任务编辑里点「AI 正则」：读取分享文件名，按一句话意图生成匹配/替换正则。走 OpenAI 兼容端点（默认智谱 glm-4-flash，免费），API Key 只存本地 <code>qas_push.json</code>，不推送到青龙。</p>
+    <h2>AI 助手</h2>
+    <p class="hint">卡片含两个功能，各用各的系统提示词：<b>AI 正则</b>（任务编辑里点「AI 正则」）读取分享文件名，按一句话意图生成匹配/替换正则；<b>AI 影视识别</b>（任务编辑里点「AI 识别」）提取片名 → 查 TMDB → 第二轮依据 TMDB 准确数据核对季号并按规则判定分组 → 生成任务名称、任务分组与保存路径，可逐项或全部应用。两者共用一套 OpenAI 兼容连接配置（默认智谱 glm-4-flash，免费），API Key 只存本地 <code>qas_push.json</code>，不推送到青龙。</p>
+    <div class="sec">连接配置（两个 AI 功能共用）</div>
     <div class="grid g3">
       <div>
         <label>API 端点</label>
@@ -537,16 +539,43 @@
         <input type="text" id="aiModel" placeholder="glm-4-flash">
       </div>
     </div>
+    <div class="sec">AI 影视识别</div>
+    <div class="grid g2">
+      <div>
+        <label>TMDB API Key</label>
+        <input type="password" id="tmdbKey" placeholder="v3 API Key 或 v4 Read Access Token（www.themoviedb.org 免费注册获取）">
+      </div>
+      <div>
+        <label>TMDB API 地址（国内直连不稳可换镜像）</label>
+        <input type="text" id="tmdbUrl" placeholder="https://api.themoviedb.org">
+      </div>
+      <div>
+        <label>TMDB 代理（如 http://127.0.0.1:7890，只代理 TMDB 请求）</label>
+        <input type="text" id="tmdbProxy" placeholder="留空不走代理">
+      </div>
+    </div>
     <div style="margin-top:12px">
-      <label>系统提示词（留空使用内置默认；一般不用改）</label>
+      <label>影视保存路径格式（AI 识别按此模板生成；占位符：{类型} {片名} {年份} {分组} {tmdb}=TMDB ID {季}=Season 01 补零，空段自动清理）</label>
+      <input type="text" id="tmdbPath" placeholder="/{类型}/{片名} ({年份}) [tmdbid-{tmdb}]/{季}">
+    </div>
+    <div style="margin-top:12px">
+      <label>分组生成规则（第二轮 AI 依据 TMDB 准确数据按此规则为每个候选分别判定分组，如按首播时间分「新番/老番」；留空用内置分类：电影/剧集/动漫/综艺/纪录片）</label>
+      <input type="text" id="tmdbGroupRule" placeholder="留空使用内置：电影/剧集/动漫/综艺/纪录片">
+    </div>
+    <div style="margin-top:12px">
+      <label>影视识别提示词（留空使用内置默认；AI 按它输出 JSON，可自定义分组等规则）</label>
+      <div class="toolbar" style="margin:0 0 6px">
+        <button onclick="tmdbPromptFillDefault()">填入默认提示词</button>
+      </div>
+      <textarea id="tmdbPrompt" rows="3" placeholder="留空使用内置默认：提取 name/year/type/season/group 的 JSON 约束"></textarea>
+    </div>
+    <div class="sec">AI 正则</div>
+    <div>
+      <label>正则生成提示词（留空使用内置默认；一般不用改）</label>
       <div class="toolbar" style="margin:0 0 6px">
         <button onclick="aiPromptFillDefault()">填入默认提示词</button>
       </div>
       <textarea id="aiPrompt" rows="4" placeholder="留空使用内置默认：Python re 规则 + 魔法变量说明 + 只输出 JSON"></textarea>
-    </div>
-    <div class="toolbar">
-      <button class="primary" onclick="aiSaveNow()">保存 AI 配置</button>
-      <span id="aiStatus" class="status"></span>
     </div>
     <div style="margin-top:12px">
       <label>常用意图（AI 正则弹窗里一键填入）</label>
@@ -554,6 +583,10 @@
       <div class="toolbar" style="margin:0">
         <button onclick="aiIntentAdd()">+ 添加常用意图</button>
       </div>
+    </div>
+    <div class="toolbar">
+      <button class="primary" onclick="aiSaveNow()">保存 AI 配置</button>
+      <span id="aiStatus" class="status"></span>
     </div>
   </div>
 
@@ -798,19 +831,31 @@ function loadQlCfg(c) {
   document.getElementById('aiKey').value = c.ai_key || '';
   document.getElementById('aiModel').value = c.ai_model || 'glm-4-flash';
   document.getElementById('aiPrompt').value = (typeof c.ai_prompt === 'string' && c.ai_prompt.trim()) ? c.ai_prompt : '';
+  document.getElementById('tmdbKey').value = c.tmdb_key || '';
+  document.getElementById('tmdbUrl').value = c.tmdb_url || 'https://api.themoviedb.org';
+  document.getElementById('tmdbProxy').value = c.tmdb_proxy || '';
+  document.getElementById('tmdbPath').value = (typeof c.tmdb_path === 'string' && c.tmdb_path.trim()) ? c.tmdb_path : '/{类型}/{片名} ({年份}) [tmdbid-{tmdb}]/{季}';
+  document.getElementById('tmdbGroupRule').value = (typeof c.tmdb_group_rule === 'string') ? c.tmdb_group_rule : '';
+  document.getElementById('tmdbPrompt').value = (typeof c.tmdb_prompt === 'string' && c.tmdb_prompt.trim()) ? c.tmdb_prompt : '';
   AI_INTENTS = (Array.isArray(c.ai_intents) ? c.ai_intents : [])
     .filter(function (s) { return typeof s === 'string' && !!s.trim(); });
   AI_LAST_INTENT = (typeof c.ai_last_intent === 'string' && c.ai_last_intent.trim()) ? c.ai_last_intent : '';
   renderAiIntents();
 }
 
-/* ---- AI 正则助手配置（只存本地 qas_push.json，不进生成 JSON、不推青龙） ---- */
+/* ---- AI 助手配置（两个 AI 功能共用连接；只存本地 qas_push.json，不进生成 JSON、不推青龙） ---- */
 function aiCfg() {
   return {
     ai_url: document.getElementById('aiUrl').value.trim() || AI_DEFAULT_URL,
     ai_key: document.getElementById('aiKey').value.trim(),
     ai_model: document.getElementById('aiModel').value.trim() || 'glm-4-flash',
-    ai_prompt: document.getElementById('aiPrompt').value
+    ai_prompt: document.getElementById('aiPrompt').value,
+    tmdb_key: document.getElementById('tmdbKey').value.trim(),
+    tmdb_url: document.getElementById('tmdbUrl').value.trim() || 'https://api.themoviedb.org',
+    tmdb_proxy: document.getElementById('tmdbProxy').value.trim(),
+    tmdb_path: document.getElementById('tmdbPath').value.trim(),
+    tmdb_group_rule: document.getElementById('tmdbGroupRule').value.trim(),
+    tmdb_prompt: document.getElementById('tmdbPrompt').value,
   };
 }
 function aiSaveNow() {
@@ -830,15 +875,17 @@ function saveAiCfg() {
   aiSaveTimer = setTimeout(aiSaveNow, 400);
 }
 /* 把内置默认系统提示词填入输入框，方便基于它修改（填入后随卡片防抖保存） */
-function aiPromptFillDefault() {
-  fetch('/ai/prompt').then(function (r) { return r.json(); })
+function fillDefaultPrompt(url, inputId) {
+  fetch(url).then(function (r) { return r.json(); })
     .then(function (o) {
       if (!o || typeof o.prompt !== 'string' || !o.prompt) throw new Error('empty');
-      document.getElementById('aiPrompt').value = o.prompt;
+      document.getElementById(inputId).value = o.prompt;
       saveAiCfg();
     })
     .catch(function () { setStatus('aiStatus', '获取默认提示词失败', 'err'); });
 }
+function aiPromptFillDefault() { fillDefaultPrompt('/ai/prompt', 'aiPrompt'); }
+function tmdbPromptFillDefault() { fillDefaultPrompt('/ai/prompt?type=tmdb', 'tmdbPrompt'); }
 
 /* ---- 常用意图预设（同样只存本地 qas_push.json；渲染文本一律 esc 转义，onclick 只传下标防注入） ---- */
 function renderAiIntents() {
@@ -1793,6 +1840,7 @@ function taskRowHtml(i, t) {
       main += '<div class="frow" title="支持子目录链接（Web 端打开分享点入目录后复制浏览器 URL 即可）；支持带提取码链接"><label>任务名称</label><div class="fbody">'
         + '<input id="tn' + i + '" type="text" value="' + esc(t.taskname || '') + '" placeholder="必填" '
         + 'oninput="updTask(' + i + ',\'taskname\',this.value)">'
+        + '<button type="button" class="mini" style="flex:0 0 auto" onclick="aiTmdbTask(' + i + ')" title="AI 识别：提取片名 → TMDB 查 ID → 第二轮核对季号并按规则判定分组 → 按模板生成任务名称、分组与保存路径，确认后自动填入">AI 识别</button>'
         + '</div></div>';
       main += '<div class="frow" title="仅用于本页整理任务，不影响青龙脚本运行；输入新分组名即可建组"><label>任务分组</label><div class="fbody" style="position:relative">'
         + '<input type="text" list="taskGroups" value="' + esc(t.group || '') + '" placeholder="可选，如：剧集" '
@@ -3089,7 +3137,7 @@ function renderPreview(r, i) {
 }
 
 /* ============================================================
-   AI 正则助手：分享文件名 + 一句话意图 → 匹配/替换正则
+   AI 正则（AI 助手卡片的功能之一）：分享文件名 + 一句话意图 → 匹配/替换正则
    （中继 /ai/regex 转发到 OpenAI 兼容端点；key 只存本地 qas_push.json）
    ============================================================ */
 var aiCtx = null; // { i, names, taskname, result: {pattern, replace} }
@@ -3106,7 +3154,7 @@ async function aiRegexTask(i) {
   }
   if (!ck) ck = cks[0] || '';
   if (!ck) { await uiAlert('请先填写账号 Cookie（读取分享文件名需要）'); return; }
-  openModal('AI 正则助手',
+  openModal('AI 助手',
     '<div class="res-hero info"><span class="big">⏳</span>正在读取分享文件名…</div>',
     t.taskname || '未命名');
   try {
@@ -3262,7 +3310,149 @@ async function aiApplyOverride() {
 function aiBackToForm() {
   if (!aiCtx) return;
   pvAiOverride = null;
-  openModal('AI 正则助手', aiFormHtml(), aiCtx.taskname || '未命名');
+  openModal('AI 助手', aiFormHtml(), aiCtx.taskname || '未命名');
+}
+
+/* ============================================================
+   AI 影视识别：AI 提取片名 → TMDB 查 ID → 生成刮削规范保存路径
+   ============================================================ */
+var tmdbCtx = null; // { i, taskname, extracted, results }
+var tmdbBusy = false;
+
+async function aiTmdbTask(i) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  var title = String(t.taskname || '').trim();
+  if (!t.shareurl && !title) { await uiAlert('请先填写分享链接或任务名：AI 需要影视标题信息'); return; }
+  openModal('AI 影视识别',
+    '<div class="res-hero info"><span class="big">⏳</span>' + (t.shareurl ? '正在读取分享文件名…' : '正在识别影视信息…') + '</div>',
+    title || '未命名');
+  var names = [];
+  if (t.shareurl) {
+    var cks = (state.cookies || []).map(function (s) { return String(s || '').trim(); }).filter(Boolean);
+    var ck = '';
+    for (var j = 0; j < cks.length; j++) {
+      if (cks[j].indexOf('__uid') >= 0) { ck = cks[j]; break; }
+    }
+    if (!ck) ck = cks[0] || '';
+    if (ck) {
+      try {
+        var res = await fetch('/quark/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shareurl: t.shareurl, cookie: ck,
+            task: { taskname: title, savepath: t.savepath || '', pattern: '', replace: '' },
+            magic_regex: {}
+          })
+        });
+        var r = await res.json();
+        if (r.ok) names = (r.list || []).map(function (f) { return String(f.name || ''); }).filter(Boolean);
+      } catch (e) { /* 文件名读取失败不挡识别：只靠任务名 */ }
+    }
+  }
+  await tmdbQuery(i, title, names);
+}
+
+async function tmdbQuery(i, title, names) {
+  if (tmdbBusy) return;
+  tmdbBusy = true;
+  setModalBody('<div class="res-hero info"><span class="big">⏳</span>AI 提取片名并查询 TMDB，通常需要几秒…</div>');
+  try {
+    var res = await fetch('/ai/tmdb', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskname: title, names: names })
+    });
+    var r = await res.json();
+    if (!r.ok) {
+      setModalBody('<div class="res-hero err"><span class="big">⚠️</span>' + esc(r.message || '识别失败') + '</div>');
+      return;
+    }
+    tmdbCtx = { i: i, taskname: title, extracted: r.extracted, results: r.results || [], season_check: r.season_check, steps: r.steps || [], applied: {} };
+    setModalBody(tmdbResultHtml());
+  } catch (e) {
+    setModalBody('<div class="res-hero err"><span class="big">⚠️</span>请求失败：' + esc(String(e.message || e)) + '</div>');
+  } finally {
+    tmdbBusy = false;
+  }
+}
+
+function tmdbResultHtml() {
+  var ex = tmdbCtx.extracted || {};
+  var sc = tmdbCtx.season_check;
+  var applied = tmdbCtx.applied || {};
+  var list = (tmdbCtx.results || []).map(function (c, idx) {
+    var ap = applied[idx] || {};
+    function frow(key, lbl, val, btn) {
+      var done = ap[key];
+      // 弹性布局：标签+值占左侧，按钮强制贴右，三行按钮对齐成一列
+      return '<div class="pv-dir" style="margin:3px 0;display:flex;align-items:center;gap:6px">'
+        + '<span class="pv-lbl" style="flex-shrink:0">' + lbl + '</span>'
+        + '<span class="pv-pathv" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + val + '</span>'
+        + '<button class="mini" style="margin-left:auto;flex-shrink:0"' + (done ? ' disabled' : '')
+        + ' onclick="tmdbApplyField(' + idx + ', \'' + key + '\')">'
+        + (done ? '已应用 ✓' : btn) + '</button>'
+        + '</div>';
+    }
+    return '<div class="pv-rule" style="margin:6px 0">'
+      + '<div style="display:flex;align-items:center;gap:6px"><span style="min-width:0"><b>' + esc(c.name) + '</b>（' + esc(c.year || '未知') + '）'
+      + ' <span class="pv-badge">tmdb-' + esc(String(c.tmdb_id)) + '</span>'
+      + (c.checked ? ' <span class="pv-badge">✓ 季已核对</span>' : '') + '</span>'
+      + '<button class="mini" style="margin-left:auto;flex-shrink:0" title="在 TMDB 查看该影视"'
+      + ' onclick="window.open(\'https://www.themoviedb.org/'
+      + (c.type === 'tv' ? 'tv' : 'movie') + '/' + esc(String(c.tmdb_id)) + '\', \'_blank\')">TMDB ↗</button></div>'
+      + frow('taskname', '任务名称', '<b>' + esc(c.taskname || c.name) + '</b>', '应用名称')
+      + frow('group', '任务分组', c.group ? '<b>' + esc(c.group) + '</b>' : '（无）', '应用分组')
+      + frow('savepath', '保存路径', esc(c.savepath), '应用路径')
+      + '<div style="display:flex;gap:8px;margin:6px 0 0">'
+      + '<button class="primary mini" style="flex:1" onclick="tmdbApply(' + idx + ')">全部应用</button>'
+      + '<button class="mini" style="flex:1" onclick="aiTmdbTask(' + tmdbCtx.i + ')">重新生成</button>'
+      + '</div>'
+      + '</div>';
+  }).join('');
+  var steps = tmdbCtx.steps || [];
+  var stepsHtml = steps.length
+    ? '<div class="mb-hint"><b>识别过程：</b></div>'
+      + '<ol style="margin:2px 0 8px 20px;padding:0">'
+      + steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('')
+      + '</ol>'
+    : '';
+  return stepsHtml
+    + '<div class="mb-hint">AI 识别：<b>' + esc(ex.name || '') + '</b>'
+    + (ex.type === 'tv' ? ' · 剧集 第' + esc(String(ex.season || 1)) + '季' : ' · 电影')
+    + (ex.year ? ' · ' + esc(String(ex.year)) : '')
+    + (ex.group ? ' · 分组 <span class="pv-badge">' + esc(ex.group) + '</span>' : '')
+    + (sc ? '。季核对（以 TMDB 为准）：<b>第' + esc(String(sc.season)) + '季</b>'
+        + (sc.reason ? ' · ' + esc(sc.reason) : '') : '')
+    + '。可逐项应用，或点「全部应用」一次填入任务名称、分组与保存路径：</div>'
+    + list;
+}
+
+function tmdbApplyField(idx, field) {
+  if (!tmdbCtx || !tmdbCtx.results || !tmdbCtx.results[idx]) return;
+  var c = tmdbCtx.results[idx];
+  var t = state.tasklist[tmdbCtx.i];
+  if (field === 'taskname' && c.taskname) updTask(tmdbCtx.i, 'taskname', c.taskname);
+  else if (field === 'group') { if (c.group) t.group = c.group; else delete t.group; }
+  else if (field === 'savepath') updTask(tmdbCtx.i, 'savepath', c.savepath);
+  else return;
+  renderTasks();
+  if (!tmdbCtx.applied) tmdbCtx.applied = {};
+  if (!tmdbCtx.applied[idx]) tmdbCtx.applied[idx] = {};
+  tmdbCtx.applied[idx][field] = true;
+  setModalBody(tmdbResultHtml());
+}
+
+function tmdbApply(idx) {
+  if (!tmdbCtx || !tmdbCtx.results || !tmdbCtx.results[idx]) return;
+  var c = tmdbCtx.results[idx];
+  if (c.taskname) updTask(tmdbCtx.i, 'taskname', c.taskname);
+  updTask(tmdbCtx.i, 'savepath', c.savepath);
+  var t = state.tasklist[tmdbCtx.i];
+  if (c.group) t.group = c.group; else delete t.group;
+  renderTasks();
+  closeModal();
 }
 
 /* ============================================================
@@ -3418,7 +3608,7 @@ function renderAll() {
     if (el) el.addEventListener('input', saveQlCfg);
   });
   document.getElementById('qlRestart').addEventListener('change', saveQlCfg);
-  ['aiUrl', 'aiKey', 'aiModel', 'aiPrompt'].forEach(function (id) {
+  ['aiUrl', 'aiKey', 'aiModel', 'aiPrompt', 'tmdbKey', 'tmdbUrl', 'tmdbProxy', 'tmdbPath', 'tmdbGroupRule', 'tmdbPrompt'].forEach(function (id) {
     var el = document.getElementById(id);
     if (el) el.addEventListener('input', saveAiCfg);
   });

@@ -9,7 +9,8 @@
   4. 同步本地运行体目录（../quark-auto-save-ql）到青龙：GET /_qlfiles、GET /_qlfile
   5. 正则预览：POST /quark/preview（服务端调夸克接口 + 跑正则，绕过跨域）
   6. AI 正则生成：POST /ai/regex（分享文件名 + 意图交给 OpenAI 兼容端点，key 只存本地 qas_push.json）
-  7. 关闭页面后自动退出
+  7. AI 影视识别：POST /ai/tmdb（AI 提取片名 → TMDB 查 ID → 第二轮核对季号并按规则判定分组 → 生成刮削规范保存路径）
+  8. 关闭页面后自动退出
 
 仅用标准库，不依赖 requests。
 """
@@ -39,6 +40,9 @@ PROXY_TIMEOUT = 15
 PREVIEW_TIMEOUT = 30  # 夸克接口（分享列表可能分页多次）
 AI_TIMEOUT = 60  # AI 生成较慢，允许较长的有限等待（必须有超时）
 AI_MAX_NAMES = 60  # 喂给 AI 的文件名上限，超出截断省 token
+TMDB_TIMEOUT = 15  # TMDB 搜索接口（必须有超时）
+TMDB_PROXY = ""  # TMDB 专用代理（如 http://127.0.0.1:7890）；空=不走代理
+TMDB_KEY = ""  # 当前请求所用的 TMDB key（v4 token 时 _tmdb_get 自动改走 Bearer 头）
 
 # 运行体目录（中继的兄弟目录），脚本同步功能的文件来源
 QL_DIR = os.path.normpath(os.path.join(HERE, "..", "quark-auto-save-ql"))
@@ -63,7 +67,7 @@ DEFAULT_CFG = {
     "file": "quark_config.json",
     "cron": "",
     "restart": True,
-    # AI 正则助手（OpenAI 兼容端点；默认智谱 glm-4-flash 免费，
+    # AI 助手（OpenAI 兼容端点；默认智谱 glm-4-flash 免费，
     # 换 DeepSeek 等只需改 ai_url/ai_model，key 只存本地不暴露给网页）
     "ai_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
     "ai_key": "",
@@ -73,6 +77,18 @@ DEFAULT_CFG = {
     "ai_last_intent": "",
     # 自定义系统提示词：留空回退内置 AI_SYSTEM_PROMPT
     "ai_prompt": "",
+    # TMDB 影视识别（www.themoviedb.org 免费注册 API Key；
+    # 国内直连不稳可把 tmdb_url 换成可用镜像，key 只存本地不暴露给网页）
+    "tmdb_key": "",
+    "tmdb_url": "https://api.themoviedb.org",
+    # TMDB 专用代理（如 http://127.0.0.1:7890）；留空不走代理，仅作用于 TMDB 请求
+    "tmdb_proxy": "",
+    # 保存路径模板：占位符 {类型} {片名} {年份} {分组} {tmdb} {季}，空段自动清理
+    "tmdb_path": "/{类型}/{片名} ({年份}) [tmdbid-{tmdb}]/{季}",
+    # 分组生成规则：AI 按此规则产出 group；留空回退内置五分类
+    "tmdb_group_rule": "",
+    # 识别提示词：留空回退内置 TMDB_SYSTEM_PROMPT（可自定义分组等规则）
+    "tmdb_prompt": "",
 }
 
 last_seen = time.time()
@@ -511,9 +527,9 @@ def _ai_extract_json(text):
 def ai_regex(cfg, names, intent, taskname=""):
     """把分享文件名 + 用户意图交给 AI 生成 pattern/replace；编译失败自动带错误重试一次"""
     if not (cfg.get("ai_key") or "").strip():
-        return {"ok": False, "message": "AI API Key 尚未配置：请到「进阶设置 → AI 正则助手」卡片填写"}
+        return {"ok": False, "message": "AI API Key 尚未配置：请到「AI 助手」卡片填写"}
     if not (cfg.get("ai_url") or "").strip():
-        return {"ok": False, "message": "AI API 端点未配置：请到「进阶设置 → AI 正则助手」卡片填写"}
+        return {"ok": False, "message": "AI API 端点未配置：请到「AI 助手」卡片填写"}
     names = [str(n) for n in (names or []) if str(n).strip()]
     if not names:
         return {"ok": False, "message": "没有文件名可提供给 AI"}
@@ -559,6 +575,293 @@ def ai_regex(cfg, names, intent, taskname=""):
             continue
         return {"ok": True, "pattern": pattern, "replace": replace}
     return {"ok": False, "message": "AI 给出的正则两次都无法编译：" + last_err}
+
+
+# ============================================================
+# AI 影视识别：AI 提取片名 → TMDB 查 ID → 生成刮削规范保存路径
+# ============================================================
+TMDB_SYSTEM_PROMPT = (
+    "你是影视资源整理助手。用户会给出网盘分享的标题（可能混乱，含站名、"
+    "画质、编码等杂质）和部分文件名，请提取真实的影视信息。"
+    "name=影视真实名称（优先中文译名，找不到用原名）；"
+    "year=上映/首播年份（四位数字，不确定给空字符串）；"
+    "type=movie（电影）或 tv（剧集）；season=季号（电影给 1，剧集不确定也给 1）；"
+    "group=任务分组名，从 电影/剧集/动漫/综艺/纪录片 里选最合适的。"
+    "只输出一个 JSON 对象，不要任何解释：\n"
+    '{"name": "影视名", "year": "2019", "type": "movie或tv", "season": 1, "group": "电影"}'
+)
+
+
+TMDB_RECHECK_PROMPT = (
+    "你是影视核对助手。用户会给出网盘分享的标题、部分文件名，以及若干 TMDB 候选的准确数据"
+    "（正式名称、tmdb id、年份；剧集还有每季的集数与首播日期），可能还附有分组生成规则。"
+    "请完成两项核对（一切以 TMDB 数据为准，不要用文件名里猜的数据）："
+    "1）季核对（仅剧集）：文件名里写的季/集号未必可靠——动画常见绝对集数编号"
+    "（文件名写第26集，实际可能是第1季第26集，也可能是第2季第1集），季号也可能被合集/"
+    "特别篇干扰。请对照文件名里的集号范围与各季集数，判断这些文件实际属于哪部候选剧的"
+    "第几季；没有文件名或无法可靠判断时 tmdb_id 给 0。"
+    "2）分组判定：若附有分组生成规则，按规则依据每个候选的 TMDB 准确数据（如本季首播"
+    "日期、年份）为每个候选分别给出分组名，填进 groups（键为该候选的 tmdb id 字符串）；"
+    "无规则时 groups 给空对象。只输出一个 JSON 对象，不要任何解释：\n"
+    '{"tmdb_id": 123, "season": 2, "reason": "判定依据，一句话", "groups": {"123": "分组名"}}'
+)
+
+TMDB_DEFAULT_PATH = "/{类型}/{片名} ({年份}) [tmdbid-{tmdb}]/{季}"
+
+
+def tmdb_savepath(tpl, name, year, mtype, tmdb_id, season=1, group=""):
+    """按模板生成保存路径：占位符替换后清理空段，归一为 /a/b/ 形式
+
+    占位符：{类型}=电影|剧集 {片名} {年份} {分组}=任务分组 {tmdb}=TMDB ID 裸数字
+    {季}=Season nn（两位补零；电影为空段自动清理）
+    """
+    if mtype == "tv":
+        type_cn, season_seg = "剧集", "Season %02d" % season
+    else:
+        type_cn, season_seg = "电影", ""
+    path = (tpl or TMDB_DEFAULT_PATH) \
+        .replace("{类型}", type_cn) \
+        .replace("{片名}", name or "未知影视") \
+        .replace("{年份}", year or "未知年份") \
+        .replace("{tmdb}", "%s" % tmdb_id) \
+        .replace("{分组}", (group or "").strip()) \
+        .replace("{季}", season_seg)
+    segs = [s.strip() for s in path.split("/") if s.strip()]
+    return "/" + "/".join(segs) + "/"
+
+
+def _tmdb_is_bearer(key):
+    """v4 Read Access Token（JWT，eyJ 开头）走 Bearer 鉴权；v3 API Key 走 api_key 参数"""
+    return (key or "").strip().startswith("eyJ")
+
+
+def _tmdb_get(url):
+    """GET 一个 TMDB 接口并解析 JSON；异常抛给调用方（配置了 TMDB_PROXY 时走代理；
+    TMDB_KEY 是 v4 token 时自动改走 Authorization: Bearer 头）"""
+    headers = {"accept": "application/json"}
+    if _tmdb_is_bearer(TMDB_KEY):
+        headers["Authorization"] = "Bearer " + TMDB_KEY.strip()
+    req = urllib.request.Request(url, headers=headers)
+    if TMDB_PROXY:
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": TMDB_PROXY, "https": TMDB_PROXY}))
+        with opener.open(req, timeout=TMDB_TIMEOUT) as r:
+            return json.loads(r.read().decode("utf-8"))
+    with urllib.request.urlopen(req, timeout=TMDB_TIMEOUT) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _tmdb_seasons(base, key, tv_id):
+    """拉剧集详情里的季结构：[{season_number, episode_count, air_date}]；季号 0 是特别篇，剔除"""
+    q = {"language": "zh-CN"}
+    if not _tmdb_is_bearer(key):
+        q["api_key"] = key
+    resp = _tmdb_get("%s/3/tv/%s?%s" % (base, tv_id, urllib.parse.urlencode(q)))
+    seasons = []
+    for s in (resp.get("seasons") or []):
+        if not isinstance(s, dict):
+            continue
+        sn = s.get("season_number")
+        if sn is None or sn == 0:
+            continue
+        seasons.append({"season_number": sn,
+                        "episode_count": s.get("episode_count"),
+                        "air_date": str(s.get("air_date") or "")})
+    return seasons
+
+
+def ai_tmdb(cfg, taskname, names):
+    """AI 从乱标题提取片名/年份/类型 → TMDB 搜索 → 返回候选列表与规范保存路径建议"""
+    if not (cfg.get("tmdb_key") or "").strip():
+        return {"ok": False, "message": "TMDB API Key 尚未配置：请到「AI 助手」卡片填写（themoviedb.org 免费注册）"}
+    if not (cfg.get("ai_key") or "").strip():
+        return {"ok": False, "message": "AI API Key 尚未配置：请到「AI 助手」卡片填写"}
+    if not (cfg.get("ai_url") or "").strip():
+        return {"ok": False, "message": "AI API 端点未配置：请到「AI 助手」卡片填写"}
+    title = (taskname or "").strip()
+    shown = [str(n) for n in (names or []) if str(n).strip()][:AI_MAX_NAMES]
+    if not title and not shown:
+        return {"ok": False, "message": "没有标题或文件名可提供给 AI"}
+
+    user_msg = "分享标题：" + (title or "（空，请从文件名判断）")
+    if shown:
+        user_msg += "\n分享文件名：\n" + "\n".join("- " + n for n in shown)
+    sys_prompt = (cfg.get("tmdb_prompt") or "").strip() or TMDB_SYSTEM_PROMPT
+    # 分组规则不注入第一轮：分组改由第二轮依据 TMDB 准确数据判定
+    group_rule = (cfg.get("tmdb_group_rule") or "").strip()
+    try:
+        content = _ai_chat(cfg, [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": user_msg},
+        ])
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            pass
+        return {"ok": False, "message": "AI 服务返回 HTTP %d：%s" % (e.code, detail or e.reason)}
+    except Exception as e:
+        return {"ok": False, "message": "请求 AI 服务失败：" + str(e)}
+    obj = _ai_extract_json(content)
+    name = str((obj or {}).get("name") or "").strip()
+    if not name:
+        return {"ok": False, "message": "AI 没有提取出影视名，回复：" + (content or "")[:200]}
+    year = str((obj or {}).get("year") or "").strip()
+    mtype = str((obj or {}).get("type") or "").strip().lower()
+    if mtype not in ("movie", "tv"):
+        mtype = "movie"
+    try:
+        season = int((obj or {}).get("season") or 1)
+    except (TypeError, ValueError):
+        season = 1
+    if season < 1:
+        season = 1
+    group = str((obj or {}).get("group") or "").strip()
+    if group_rule:
+        group = ""  # 规则模式下弃用第一轮分组，统一由第二轮按 TMDB 数据判定
+
+    # 识别过程记录（随结果返回，页面弹窗逐步展示，方便核对每一步依据）
+    steps = ["AI 提取片名：《%s》%s%s%s" % (
+        name, "剧集" if mtype == "tv" else "电影",
+        (" 第%d季" % season) if mtype == "tv" else "",
+        "（%s）" % year if year else "",
+    )]
+
+    global TMDB_PROXY, TMDB_KEY
+    TMDB_PROXY = (cfg.get("tmdb_proxy") or "").strip()
+    TMDB_KEY = (cfg.get("tmdb_key") or "").strip()
+    base = (cfg.get("tmdb_url") or "").strip().rstrip("/") or "https://api.themoviedb.org"
+    endpoint = "movie" if mtype == "movie" else "tv"
+    params = {
+        "query": name,
+        "language": "zh-CN",
+    }
+    if not _tmdb_is_bearer(TMDB_KEY):
+        params["api_key"] = TMDB_KEY
+    if year:
+        params["year" if endpoint == "movie" else "first_air_date_year"] = year
+    url = base + "/3/search/" + endpoint + "?" + urllib.parse.urlencode(params)
+    try:
+        resp = _tmdb_get(url)
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            pass
+        return {"ok": False, "message": "TMDB 返回 HTTP %d：%s" % (e.code, detail or "请检查 tmdb_key 是否正确（v3 API Key 与 v4 Read Access Token 均可）")}
+    except Exception as e:
+        return {"ok": False, "message": "请求 TMDB 失败：" + str(e) + "（国内直连不稳，可配置 TMDB 代理，或把 tmdb_url 换成可用镜像）"}
+    tpl = (cfg.get("tmdb_path") or "").strip() or TMDB_DEFAULT_PATH
+    results = []
+    for r in (resp.get("results") or [])[:5]:
+        if not isinstance(r, dict) or not r.get("id"):
+            continue
+        date = str(r.get("release_date") or r.get("first_air_date") or "")
+        c_name = str(r.get("title") or r.get("name") or r.get("original_title") or r.get("original_name") or "").strip()
+        item = {
+            "tmdb_id": r.get("id"),
+            "name": c_name or name,
+            "year": date[:4],
+            "type": endpoint,
+            "group": group,
+        }
+        if endpoint == "movie":
+            if date[:4]:
+                item["taskname"] = "%s (%s)" % (item["name"], date[:4])
+            else:
+                item["taskname"] = item["name"]
+        results.append(item)
+
+    steps.append("TMDB 搜索「%s」%s：找到 %d 个候选" % (
+        name, ("（%s 年）" % year) if year else "", len(results)))
+
+    # 第二轮 AI：此时 TMDB 准确数据已在手（正式名称/ID/季结构/首播日期），
+    # 一次调用同时完成季核对（剧集）与按规则判定分组（一切以 TMDB 数据为准）
+    season_check = None
+    if (endpoint == "tv" and shown) or group_rule:
+        if endpoint == "tv":
+            # 拉各候选的 TMDB 季结构（普通 HTTP 请求，非 AI）
+            for item in results:
+                try:
+                    item["seasons"] = _tmdb_seasons(base, (cfg.get("tmdb_key") or "").strip(), item["tmdb_id"])
+                except Exception:
+                    item["seasons"] = []
+            steps.append("拉取 %d 个候选的 TMDB 季结构（含各季首播日期）" % len(results))
+        try:
+            cand_lines = []
+            for item in results:
+                line = "- tmdb-%s %s（%s）" % (item["tmdb_id"], item["name"], item["year"] or "未知年份")
+                if endpoint == "tv":
+                    line += "：" + ("；".join("第%d季/%s集/首播%s" % (s["season_number"], s["episode_count"], s["air_date"])
+                                               for s in item["seasons"]) or "无季结构")
+                cand_lines.append(line)
+            user_msg2 = "分享标题：" + (title or "（空）")
+            if shown:
+                user_msg2 += "\n分享文件名：\n" + "\n".join("- " + n for n in shown)
+            user_msg2 += "\nTMDB 候选（一切以此数据为准）：\n" + "\n".join(cand_lines)
+            if group_rule:
+                user_msg2 += "\n分组生成规则（必须遵守）：\n" + group_rule
+            o2 = _ai_extract_json(_ai_chat(cfg, [
+                {"role": "system", "content": TMDB_RECHECK_PROMPT},
+                {"role": "user", "content": user_msg2},
+            ])) or {}
+            if endpoint == "tv":
+                cid = int(o2.get("tmdb_id") or 0)
+                cseason = int(o2.get("season") or 0)
+                if cid and cseason >= 1:
+                    season_check = {"tmdb_id": cid, "season": cseason,
+                                    "reason": str(o2.get("reason") or "").strip()}
+            groups = o2.get("groups")
+            if isinstance(groups, dict):
+                for item in results:
+                    g = str(groups.get(str(item["tmdb_id"])) or "").strip()
+                    if g:
+                        item["group"] = g
+            parts = []
+            if endpoint == "tv":
+                if season_check:
+                    parts.append("季核对为第%d季（%s）" % (season_check["season"], season_check["reason"]))
+                else:
+                    parts.append("季未修正（沿用第一轮第%d季）" % season)
+            if group_rule:
+                gs = sorted({item["group"] for item in results if item.get("group")})
+                parts.append("分组判定：" + ("、".join(gs) if gs else "均未给出分组"))
+            steps.append("AI 第二轮判定：" + "；".join(parts))
+        except Exception:
+            steps.append("AI 第二轮失败：季/分组沿用第一轮结果")  # 不挡主流程
+    if endpoint == "tv":
+        for item in results:
+            matched = bool(season_check) and item["tmdb_id"] == season_check["tmdb_id"]
+            s = season_check["season"] if matched else season
+            seasons = item.pop("seasons", None) or []
+            for si in seasons:
+                # 年份以 TMDB 为准：取本季首播年份（合季时不拿全剧首播年）
+                if si["season_number"] == s and si["air_date"][:4]:
+                    item["year"] = si["air_date"][:4]
+                    break
+            if matched:
+                item["checked"] = True
+            # 任务名只留影视名（多季靠保存路径 Season 段区分，避免带「第n季」后缀）
+            item["taskname"] = item["name"]
+            item["savepath"] = tmdb_savepath(tpl, item["name"], item["year"], "tv", item["tmdb_id"], s, item["group"])
+    else:
+        # 电影路径在分组确定后生成（{分组} 可能取第二轮按规则判定的结果）
+        for item in results:
+            item["savepath"] = tmdb_savepath(tpl, item["name"], item["year"], "movie", item["tmdb_id"], group=item["group"])
+    if not results:
+        tip = "（%s 年）" % year if year else ""
+        return {"ok": False, "message": "TMDB 没有找到「%s」%s的相关结果，请人工确认影视名" % (name, tip)}
+    out = {
+        "ok": True,
+        "extracted": {"name": name, "year": year, "type": mtype, "season": season, "group": group},
+        "results": results,
+        "steps": steps,
+    }
+    if season_check:
+        out["season_check"] = season_check
+    return out
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -625,7 +928,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send_json(400, {"ok": False, "message": str(e)})
         if path == "/ai/prompt":
-            return self._send_json(200, {"prompt": AI_SYSTEM_PROMPT})
+            ptype = (urllib.parse.parse_qs(u.query).get("type") or [""])[0]
+            return self._send_json(200, {"prompt": TMDB_SYSTEM_PROMPT if ptype == "tmdb" else AI_SYSTEM_PROMPT})
         if path == "/_qlfiles":
             if not os.path.isdir(QL_DIR):
                 return self._send_json(500, {"ok": False, "message": "找不到运行体目录：" + QL_DIR})
@@ -681,6 +985,19 @@ class Handler(BaseHTTPRequestHandler):
                 body.get("names") if isinstance(body.get("names"), list) else [],
                 (body.get("intent") or "").strip(),
                 (body.get("taskname") or "").strip(),
+            )
+            return self._send_json(200, result)
+        if path == "/ai/tmdb":
+            try:
+                body = json.loads(self._read_body().decode("utf-8") or "{}")
+            except Exception as e:
+                return self._send_json(400, {"ok": False, "message": "请求体不是合法 JSON：" + str(e)})
+            if not isinstance(body, dict):
+                body = {}
+            result = ai_tmdb(
+                read_cfg(),
+                (body.get("taskname") or "").strip(),
+                body.get("names") if isinstance(body.get("names"), list) else [],
             )
             return self._send_json(200, result)
         if path in ("/", "/index.html"):

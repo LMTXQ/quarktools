@@ -827,6 +827,213 @@ def case_a_ai_regex():
         qas_relay._ai_chat = old_chat
 
 
+def case_a_ai_tmdb():
+    print("[A] ai_tmdb 函数层：前置校验 / 片名提取 / TMDB 搜索 / 规范路径")
+    CFG = dict(AI_CFG, tmdb_key="tmdbk")
+
+    r = qas_relay.ai_tmdb({}, "标题", ["a.mp4"])
+    check("缺 tmdb_key：明确提示去进阶设置配置",
+          r.get("ok") is False and "TMDB API Key" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+    r = qas_relay.ai_tmdb({"tmdb_key": "tmdbk"}, "标题", ["a.mp4"])
+    check("缺 AI key：明确提示",
+          r.get("ok") is False and "AI API Key" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+    r = qas_relay.ai_tmdb(dict(CFG, ai_key="sk-test"), "", [])
+    check("无标题且无文件名：明确报错",
+          r.get("ok") is False and "没有标题或文件名" in r.get("message", ""),
+          json.dumps(r, ensure_ascii=False))
+
+    old_chat = qas_relay._ai_chat
+    old_get = qas_relay._tmdb_get
+    try:
+        qas_relay._ai_chat = lambda cfg, messages: "我看不懂这个标题"
+        r = qas_relay.ai_tmdb(CFG, "乱标题", ["a.mp4"])
+        check("AI 没提取出影视名：报错带回复摘要",
+              r.get("ok") is False and "没有提取出影视名" in r.get("message", ""),
+              json.dumps(r, ensure_ascii=False))
+
+        capture = {}
+
+        def ok_chat(cfg, messages):
+            capture["messages"] = messages
+            return '{"name": "流浪地球", "year": "2019", "type": "movie", "season": 1, "group": "科幻电影"}'
+
+        def ok_get(url):
+            capture["url"] = url
+            return {"results": [
+                {"id": 390043, "title": "流浪地球", "release_date": "2019-02-05"},
+                {"id": 999, "title": "流浪地球2", "release_date": "2023-01-22"},
+            ]}
+
+        qas_relay._ai_chat = ok_chat
+        qas_relay._tmdb_get = ok_get
+        r = qas_relay.ai_tmdb(CFG, "【4K】流浪地球.2019.BluRay", ["流浪地球.mp4"])
+        check("正常识别：ok:true + 两个候选",
+              r.get("ok") is True and len(r.get("results", [])) == 2,
+              json.dumps(r, ensure_ascii=False))
+        check("提取信息回显：name/year/type/season",
+              r.get("extracted", {}).get("name") == "流浪地球"
+              and r.get("extracted", {}).get("year") == "2019"
+              and r.get("extracted", {}).get("type") == "movie"
+              and r.get("extracted", {}).get("season") == 1,
+              json.dumps(r.get("extracted"), ensure_ascii=False))
+        check("提取信息与候选都带 group 分组",
+              r.get("extracted", {}).get("group") == "科幻电影"
+              and r["results"][0]["group"] == "科幻电影",
+              json.dumps(r.get("extracted"), ensure_ascii=False))
+        check("电影规范路径：/电影/片名 (年份) [tmdbid-id]/",
+              r["results"][0]["savepath"] == "/电影/流浪地球 (2019) [tmdbid-390043]/",
+              r["results"][0]["savepath"])
+        check("TMDB 请求带 query/language/api_key/year 且走 /3/search/movie",
+              "/3/search/movie" in capture["url"] and "language=zh-CN" in capture["url"]
+              and "api_key=tmdbk" in capture["url"] and "year=2019" in capture["url"],
+              capture["url"])
+        user_msg = (capture["messages"] or [{}])[-1].get("content", "")
+        check("用户消息含分享标题与文件名",
+              "分享标题：【4K】流浪地球.2019.BluRay" in user_msg
+              and "- 流浪地球.mp4" in user_msg, user_msg)
+
+        def tv_chat(cfg, messages):
+            return '{"name": "测试剧", "year": "2021", "type": "tv", "season": 2}'
+
+        qas_relay._ai_chat = tv_chat
+        r = qas_relay.ai_tmdb(CFG, "测试剧", [])
+        check("剧集规范路径：/剧集/.../Season 02（补零）/",
+              r["results"][0]["savepath"] == "/剧集/流浪地球 (2019) [tmdbid-390043]/Season 02/",
+              r["results"][0]["savepath"])
+        check("剧集搜索走 /3/search/tv + first_air_date_year",
+              "/3/search/tv" in capture["url"]
+              and "first_air_date_year=2021" in capture["url"], capture["url"])
+
+        r = qas_relay.ai_tmdb(dict(CFG, tmdb_path="/媒体/{类型}/{片名} {tmdb}"), "测试剧", [])
+        check("自定义路径模板：占位符按配置展开（{tmdb} 为裸 ID）",
+              r["results"][0]["savepath"] == "/媒体/剧集/流浪地球 390043/",
+              r["results"][0]["savepath"])
+        qas_relay._ai_chat = ok_chat
+        r = qas_relay.ai_tmdb(dict(CFG, tmdb_path="/{季}/{片名}"), "流浪地球", [])
+        check("模板空段清理：电影 {季} 为空不产生空段",
+              r["results"][0]["savepath"] == "/流浪地球/",
+              r["results"][0]["savepath"])
+
+        qas_relay.ai_tmdb(dict(CFG, tmdb_proxy=" http://127.0.0.1:7890 "), "流浪地球", [])
+        check("配置 TMDB 代理：写入全局（trim 后），后续 TMDB 请求走代理",
+              qas_relay.TMDB_PROXY == "http://127.0.0.1:7890", qas_relay.TMDB_PROXY)
+        qas_relay.ai_tmdb(CFG, "流浪地球", [])
+        check("未配置代理：全局代理清空（直连）",
+              qas_relay.TMDB_PROXY == "", qas_relay.TMDB_PROXY)
+
+        # v4 Read Access Token：URL 不带 api_key，改走 Authorization: Bearer 头
+        jwt = "eyJhbGciOiJIUzI1NiJ9.payload.sig"
+        r = qas_relay.ai_tmdb(dict(CFG, tmdb_key=jwt), "流浪地球", [])
+        check("v4 token：搜索 URL 不带 api_key 参数",
+              "api_key=" not in capture["url"], capture["url"])
+        check("v4 token：识别正常返回候选",
+              r.get("ok") is True and len(r.get("results", [])) == 2,
+              json.dumps(r, ensure_ascii=False))
+
+        seen = {}
+        real_open = qas_relay.urllib.request.urlopen
+
+        def fake_open(req, timeout=None):
+            seen["auth"] = req.headers.get("Authorization")
+
+            class FakeResp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+                def read(self):
+                    return b'{"results": []}'
+
+            return FakeResp()
+
+        qas_relay.urllib.request.urlopen = fake_open
+        try:
+            qas_relay.TMDB_KEY = jwt
+            # 注意：qas_relay._tmdb_get 此刻已被打桩，真实现存在 old_get 里
+            old_get("https://api.themoviedb.org/3/x")
+            check("v4 token：请求头带 Authorization Bearer",
+                  seen["auth"] == "Bearer " + jwt, str(seen))
+            qas_relay.TMDB_KEY = "tmdbk"
+            old_get("https://api.themoviedb.org/3/x")
+            check("v3 key：请求头不带 Authorization",
+                  seen["auth"] is None, str(seen))
+        finally:
+            qas_relay.urllib.request.urlopen = real_open
+            qas_relay.TMDB_KEY = ""
+
+        cap_sys = {}
+
+        def spy_chat(cfg, messages):
+            cap_sys["sys"] = (messages or [{}])[0].get("content", "")
+            return ok_chat(cfg, messages)
+
+        qas_relay._ai_chat = spy_chat
+        qas_relay.ai_tmdb(dict(CFG, tmdb_prompt="我的自定义识别提示词"), "流浪地球", [])
+        check("自定义识别提示词：覆盖内置 system",
+              cap_sys.get("sys") == "我的自定义识别提示词", cap_sys.get("sys"))
+        qas_relay.ai_tmdb(dict(CFG, tmdb_prompt="   "), "流浪地球", [])
+        check("识别提示词留空：回退内置 TMDB_SYSTEM_PROMPT",
+              cap_sys.get("sys") == qas_relay.TMDB_SYSTEM_PROMPT,
+              str(cap_sys.get("sys"))[:40])
+        qas_relay._ai_chat = ok_chat
+
+        def odd_chat(cfg, messages):
+            return '{"name": "X", "year": "", "type": "动画", "season": 0}'
+
+        qas_relay._ai_chat = odd_chat
+        r = qas_relay.ai_tmdb(CFG, "X", [])
+        check("type 非法回退 movie、季号回退 1",
+              r.get("extracted", {}).get("type") == "movie"
+              and r.get("extracted", {}).get("season") == 1,
+              json.dumps(r.get("extracted"), ensure_ascii=False))
+
+        qas_relay._ai_chat = ok_chat
+        qas_relay._tmdb_get = lambda url: {"results": []}
+        r = qas_relay.ai_tmdb(CFG, "流浪地球", [])
+        check("TMDB 无结果：报错并提示人工确认",
+              r.get("ok") is False and "没有找到" in r.get("message", ""),
+              json.dumps(r, ensure_ascii=False))
+
+        def tmdb_http_err(url):
+            raise urllib.error.HTTPError(
+                url, 401, "Unauthorized", {},
+                io.BytesIO('{"message":"Invalid API key"}'.encode("utf-8")))
+
+        qas_relay._tmdb_get = tmdb_http_err
+        r = qas_relay.ai_tmdb(CFG, "流浪地球", [])
+        check("TMDB HTTP 错误：状态码与响应摘要",
+              r.get("ok") is False and "HTTP 401" in r.get("message", ""),
+              json.dumps(r, ensure_ascii=False))
+
+        def tmdb_boom(url):
+            raise RuntimeError("connection timed out")
+
+        qas_relay._tmdb_get = tmdb_boom
+        r = qas_relay.ai_tmdb(CFG, "流浪地球", [])
+        check("TMDB 网络异常：提示可读且带镜像建议",
+              r.get("ok") is False and "请求 TMDB 失败" in r.get("message", "")
+              and "镜像" in r.get("message", ""), json.dumps(r, ensure_ascii=False))
+
+        def ai_http_err(cfg, messages):
+            raise urllib.error.HTTPError(
+                "https://ai.example", 401, "Unauthorized", {},
+                io.BytesIO('{"error":{"message":"invalid api key"}}'.encode("utf-8")))
+
+        qas_relay._ai_chat = ai_http_err
+        qas_relay._tmdb_get = ok_get
+        r = qas_relay.ai_tmdb(CFG, "流浪地球", [])
+        check("AI 服务 HTTP 错误：状态码与响应摘要",
+              r.get("ok") is False and "HTTP 401" in r.get("message", ""),
+              json.dumps(r, ensure_ascii=False))
+    finally:
+        qas_relay._ai_chat = old_chat
+        qas_relay._tmdb_get = old_get
+
+
 def case_i_ai_http(tmpdir, relay_url):
     print("[I] POST /ai/regex HTTP 层（临时配置文件，不触碰真实 qas_push.json）")
     old_cfg = qas_relay.CFG_FILE
@@ -866,6 +1073,133 @@ def case_i_ai_http(tmpdir, relay_url):
         check("GET /ai/prompt → 200 + 内置默认提示词原文",
               code == 200 and o.get("prompt") == qas_relay.AI_SYSTEM_PROMPT
               and "Python re" in o.get("prompt", ""), str((code, o)))
+
+        code, body = _req(relay_url + "ai/prompt?type=tmdb")
+        o = json.loads(body)
+        check("GET /ai/prompt?type=tmdb → 200 + 内置影视识别提示词原文",
+              code == 200 and o.get("prompt") == qas_relay.TMDB_SYSTEM_PROMPT
+              and o.get("prompt") != qas_relay.AI_SYSTEM_PROMPT, str((code, o)))
+
+        # /ai/tmdb：HTTP 层冒烟（同样打桩 _ai_chat 与 _tmdb_get，不外发网络）
+        code, body = _req(relay_url + "ai/tmdb", method="POST", data=b"{bad json")
+        o = json.loads(body)
+        check("POST /ai/tmdb 请求体非法 JSON → 400 + 提示",
+              code == 400 and o.get("ok") is False and o.get("message"), str((code, o)))
+        code, body = _req(relay_url + "ai/tmdb", method="POST", data=b'{}')
+        o = json.loads(body)
+        check("POST /ai/tmdb 空参 → 200 + 缺 tmdb_key 提示",
+              code == 200 and o.get("ok") is False
+              and ("TMDB API Key" in o.get("message", "") or "没有标题或文件名" in o.get("message", "")),
+              str((code, o)))
+        with open(qas_relay.CFG_FILE, "w", encoding="utf-8") as f:
+            json.dump({"ai_url": "https://ai.example/v4/chat/completions",
+                       "ai_key": "sk-test", "ai_model": "glm-4-flash",
+                       "tmdb_key": "tmdbk", "tmdb_path": "/影视/{类型}/{片名} {tmdb}"}, f)
+        old_get = qas_relay._tmdb_get
+        qas_relay._ai_chat = lambda cfg, messages: '{"name": "流浪地球", "year": "2019", "type": "movie", "season": 1}'
+        qas_relay._tmdb_get = lambda url: {"results": [
+            {"id": 390043, "title": "流浪地球", "release_date": "2019-02-05"}]}
+        try:
+            code, body = _req(relay_url + "ai/tmdb", method="POST",
+                              data=json.dumps({"taskname": "流浪地球",
+                                               "names": ["流浪地球.mp4"]}).encode("utf-8"))
+            o = json.loads(body)
+            check("POST /ai/tmdb 正常路径 → 200 + ok:true + 按模板生成路径与任务名",
+                  code == 200 and o.get("ok") is True
+                  and o["results"][0]["savepath"] == "/影视/电影/流浪地球 390043/"
+                  and o["results"][0]["taskname"] == "流浪地球 (2019)",
+                  str((code, o)))
+
+            # 分组生成规则：第一轮提示词不注入规则；第二轮带候选 TMDB 数据按规则为每个候选判定分组
+            sent_prompts = []
+
+            def chat_capture(cfg, messages):
+                sent_prompts.append("\n".join(m["content"] for m in messages))
+                if len(sent_prompts) == 1:
+                    return '{"name": "流浪地球", "year": "2019", "type": "movie", "season": 1, "group": "电影"}'
+                return '{"tmdb_id": 0, "season": 1, "reason": "", "groups": {"390043": "2010年代科幻"}}'
+
+            qas_relay._ai_chat = chat_capture
+            with open(qas_relay.CFG_FILE, "w", encoding="utf-8") as f:
+                json.dump({"ai_url": "https://ai.example/v4/chat/completions",
+                           "ai_key": "sk-test", "ai_model": "glm-4-flash",
+                           "tmdb_key": "tmdbk",
+                           "tmdb_group_rule": "按首播时间分：2010年代/2020年代",
+                           "tmdb_path": "/{分组}/{片名}"}, f)
+            code, body = _req(relay_url + "ai/tmdb", method="POST",
+                              data=json.dumps({"taskname": "流浪地球"}).encode("utf-8"))
+            o = json.loads(body)
+            check("分组规则：第一轮提示词不含规则，第二轮提示词含规则与候选 TMDB 数据（电影也跑两轮）",
+                  len(sent_prompts) == 2
+                  and qas_relay.TMDB_SYSTEM_PROMPT in sent_prompts[0]
+                  and "分组生成规则" not in sent_prompts[0]
+                  and qas_relay.TMDB_RECHECK_PROMPT in sent_prompts[1]
+                  and "按首播时间分" in sent_prompts[1]
+                  and "tmdb-390043" in sent_prompts[1],
+                  str(sent_prompts))
+            check("分组按规则判定：第二轮结果（依据 TMDB 数据）覆盖第一轮内置分组，{分组} 进路径",
+                  o.get("ok") is True and o["results"][0]["group"] == "2010年代科幻"
+                  and o["results"][0]["taskname"] == "流浪地球 (2019)"
+                  and o["results"][0]["savepath"] == "/2010年代科幻/流浪地球/",
+                  str((code, o)))
+
+            # 两段式季核对：剧集 + 文件名 → 拉各候选 TMDB 季结构 → 第二轮 AI 修正季号
+            ai_calls = []
+
+            def chat_seq(cfg, messages):
+                ai_calls.append(messages[0]["content"])
+                if len(ai_calls) == 1:
+                    return '{"name": "测试剧", "year": "2021", "type": "tv", "season": 2}'
+                return '{"tmdb_id": 123, "season": 1, "reason": "文件名第26集超出第2季12集，实为第1季第26集", "groups": {"123": "2020年代剧集"}}'
+
+            def tmdb_dispatch(url):
+                if "/3/search/tv" in url:
+                    return {"results": [{"id": 123, "name": "测试剧", "first_air_date": "2020-05-01"}]}
+                if "/3/tv/123" in url:
+                    return {"seasons": [
+                        {"season_number": 0, "episode_count": 2, "air_date": "2020-05-01"},
+                        {"season_number": 1, "episode_count": 25, "air_date": "2020-05-01"},
+                        {"season_number": 2, "episode_count": 12, "air_date": "2021-04-02"},
+                    ]}
+                raise AssertionError("unexpected tmdb url: " + url)
+
+            qas_relay._ai_chat = chat_seq
+            qas_relay._tmdb_get = tmdb_dispatch
+            with open(qas_relay.CFG_FILE, "w", encoding="utf-8") as f:
+                json.dump({"ai_url": "https://ai.example/v4/chat/completions",
+                           "ai_key": "sk-test", "ai_model": "glm-4-flash",
+                           "tmdb_key": "tmdbk",
+                           "tmdb_path": "/{分组}/{片名} ({年份}) [tmdbid-{tmdb}]/{季}"}, f)
+            code, body = _req(relay_url + "ai/tmdb", method="POST",
+                              data=json.dumps({"taskname": "测试剧",
+                                               "names": ["测试剧 第26集.mp4",
+                                                         "测试剧 第27集.mp4"]}).encode("utf-8"))
+            o = json.loads(body)
+            check("两段式核对：AI 调两次（提取 + 第二轮核对），返回核对结论",
+                  len(ai_calls) == 2 and qas_relay.TMDB_RECHECK_PROMPT in ai_calls
+                  and o.get("ok") is True
+                  and o["season_check"]["tmdb_id"] == 123
+                  and o["season_check"]["season"] == 1
+                  and "第26集" in o["season_check"]["reason"],
+                  str((code, o, ai_calls)))
+            check("季核对后：任务名只留片名（不带第n季后缀），路径用修正季号（Season 01），年份取本季首播（2020），候选标记已核对、分组用第二轮结果",
+                  o["results"][0]["taskname"] == "测试剧"
+                  and o["results"][0]["year"] == "2020"
+                  and o["results"][0]["savepath"] == "/2020年代剧集/测试剧 (2020) [tmdbid-123]/Season 01/"
+                  and o["results"][0].get("checked") is True
+                  and o["results"][0]["group"] == "2020年代剧集"
+                  and "seasons" not in o["results"][0],
+                  str(o["results"][0]))
+            check("识别过程 steps：第一轮提取 → TMDB 搜索 → 季结构 → 第二轮判定",
+                  isinstance(o.get("steps"), list) and len(o["steps"]) >= 4
+                  and o["steps"][0].startswith("AI 提取片名：《测试剧》")
+                  and "TMDB 搜索" in o["steps"][1]
+                  and "季结构" in o["steps"][2]
+                  and "AI 第二轮判定" in o["steps"][3]
+                  and "第1季" in o["steps"][3],
+                  str(o.get("steps")))
+        finally:
+            qas_relay._tmdb_get = old_get
     finally:
         qas_relay.CFG_FILE = old_cfg
         qas_relay._ai_chat = old_chat
@@ -908,7 +1242,7 @@ def _run_http_cases():
 
 for case in [case_r1_defined, case_r2_undefined_warning, case_r3_link_subdir_paths,
              case_r4_fallback_paths, case_r5_enter_subdir, case_r6_exists_flag,
-             case_v_preview_errors, case_b_bind_conflict, case_a_ai_regex]:
+             case_v_preview_errors, case_b_bind_conflict, case_a_ai_regex, case_a_ai_tmdb]:
     case()
     print("")
 
