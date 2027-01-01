@@ -84,8 +84,8 @@
   }
   .row-head b { color: var(--text); font-size: 13px; font-weight: 600; }
   /* 左侧文本可收缩截断（悬停 title 看全文），右侧按钮区永不换行 */
-  .row-head > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row-head > *:not(:first-child) { flex: none; white-space: nowrap; }
+  .row-head > span:first-of-type { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-head > *:not(span:first-of-type) { flex: none; white-space: nowrap; }
   button {
     font-family: inherit;
     font-size: 13px;
@@ -260,6 +260,11 @@
   .cfm-alert .cfm-btns { justify-content: center; }
   .cfm-alert .cfm-cancel { display: none; }
   #cfmInput { display: none; width: calc(100% - 36px); box-sizing: border-box; margin: 0 18px 12px; font-family: Consolas, "Courier New", monospace; font-size: 12px; line-height: 1.5; resize: vertical; }
+  /* 自然语言输入（意图类）：普通字体 + 圆角边框；快捷意图芯片区与输入框对齐 */
+  #cfmInput.plain { font-family: inherit; font-size: 13px; line-height: 1.6; border-radius: 8px; padding: 8px 10px; }
+  #cfmChips { margin: 0 18px 12px; }
+  #cfmChips .cfm-chips-label { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+  #cfmChips .cfm-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
   /* 任务卡片：默认折叠，点标题行展开（对齐原版 WebUI 交互） */
   .task-row .row-head { cursor: pointer; }
   .task-row > .task-body { display: none; padding-top: 4px; }
@@ -273,6 +278,11 @@
   .grp-menu { position: absolute; left: 0; top: 100%; margin-top: 4px; z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(15,23,42,.18); padding: 4px; min-width: 150px; }
   .grp-menu button { display: block; width: 100%; text-align: left; padding: 6px 10px; border: none; background: transparent; border-radius: 6px; }
   .grp-menu button:hover { background: #eef3ff; border: none; color: var(--primary); }
+  /* 任务批量选择：行勾选框 / 分组全选 / 批量操作条 */
+  .row-head .tk-sel { flex: none; margin: 0 6px 0 0; cursor: pointer; }
+  .grp-head .tk-sel { flex: none; cursor: pointer; }
+  .batch-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; margin: 0 0 8px; background: #eef3ff; border: 1px solid #c7d7fe; border-radius: 8px; font-size: 13px; }
+  .batch-bar b { color: var(--primary); }
   /* 任务插件结构化编辑（与任务行折叠头同风格：无盒子、虚线分隔） */
   .apl-wrap { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
   .apl-item { border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; margin-bottom: 6px; }
@@ -463,6 +473,7 @@
     <div class="toolbar" style="margin:0 0 4px">
       <input type="text" id="tkSearch" placeholder="搜索：名称 / 链接 / 路径 / 分组" style="max-width:260px" oninput="taskSearchInput(this.value)">
       <label class="chk"><input type="checkbox" id="tkGroupView" onchange="setTaskView(this.checked ? 'group' : 'flat')">按分组显示</label>
+      <label class="chk" title="全选/取消全选当前可见的任务（有搜索词时仅作用于匹配项）"><input type="checkbox" id="tkSelAll" onchange="taskSelAll(this.checked)">全选</label>
       <span class="status" id="tkFilterCount"></span>
     </div>
     <div id="tkList"></div>
@@ -523,7 +534,7 @@
   <!-- ========== AI 助手 ========== -->
   <div class="card" id="cardAi">
     <h2>AI 助手</h2>
-    <p class="hint">卡片含两个功能，各用各的系统提示词：<b>AI 正则</b>（任务编辑里点「AI 正则」）读取分享文件名，按一句话意图生成匹配/替换正则；<b>AI 影视识别</b>（任务编辑里点「AI 识别」）提取片名 → 查 TMDB → 第二轮依据 TMDB 准确数据核对季号并按规则判定分组 → 生成任务名称、任务分组与保存路径，可逐项或全部应用。两者共用一套 OpenAI 兼容连接配置（默认智谱 glm-4-flash，免费），API Key 只存本地 <code>qas_push.json</code>，不推送到青龙。</p>
+    <p class="hint">卡片含两个功能，各用各的系统提示词：<b>AI 正则</b>（任务编辑里点「AI 正则」）读取分享文件名，按一句话意图生成匹配/替换正则；<b>AI 影视识别</b>（任务编辑里点「AI 识别」）提取片名 → 查 TMDB → 第二轮依据 TMDB 准确数据核对季号并按规则判定分组 → 生成任务名称、任务分组与保存路径，可勾选字段后点「应用选中」，也可逐项应用。两者共用一套 OpenAI 兼容连接配置（默认智谱 glm-4-flash，免费），API Key 只存本地 <code>qas_push.json</code>，不推送到青龙。</p>
     <div class="sec">连接配置（两个 AI 功能共用）</div>
     <div class="grid g3">
       <div>
@@ -625,6 +636,7 @@
     <div class="modal-box cfm-box" id="cfmBox">
       <div class="cfm-body" id="cfmMsg"></div>
       <textarea id="cfmInput" rows="7" style="display:none" placeholder='{"taskname":"剧集名","shareurl":"https://pan.quark.cn/s/xxxx","savepath":"/影视/剧集名"}'></textarea>
+      <div id="cfmChips" style="display:none"></div>
       <div class="cfm-btns">
         <button class="cfm-cancel" onclick="cfmResolve(false)">取消</button>
         <button class="primary" id="cfmOk" onclick="cfmResolve(true)">确定</button>
@@ -913,7 +925,7 @@ function aiIntentsSave() {
 }
 async function aiIntentAdd() {
   var v = await uiPrompt('添加常用意图\n· 用一句话描述想要的规则，将出现在 AI 正则弹窗的快捷按钮里', AI_LAST_INTENT, '保存',
-    { placeholder: '例如：只要 mp4 视频，去掉资源组前缀，改名保留季数集数', rows: 3 });
+    { placeholder: '例如：只要 mp4 视频，去掉资源组前缀，改名保留季数集数', rows: 3, plain: true });
   if (v == null) return;
   v = String(v).trim();
   if (!v || AI_INTENTS.indexOf(v) >= 0) return;
@@ -923,7 +935,7 @@ async function aiIntentAdd() {
 async function aiIntentEdit(i) {
   if (i < 0 || i >= AI_INTENTS.length) return;
   var v = await uiPrompt('编辑常用意图', AI_INTENTS[i], '保存',
-    { placeholder: '一句话描述想要的规则', rows: 3 });
+    { placeholder: '一句话描述想要的规则', rows: 3, plain: true });
   if (v == null) return;
   v = String(v).trim();
   if (!v) return;
@@ -1682,6 +1694,8 @@ var taskQuery = '';            // 搜索关键字（小写）
 var taskView = 'flat';         // flat 平铺 | group 按分组折叠显示
 var taskGroupFolded = {};      // 分组名 → 是否收起（仅内存，刷新重置）
 var taskGroupsCache = [];      // 最近一次分组渲染的结构（toggleTaskGroup 按下标引用）
+var taskSel = new Set();       // 勾选的任务对象引用（批量操作用；同 taskOpen 机制，删除不错位，仅内存）
+var taskBatchMenu = false;     // 批量设分组菜单是否展开
 function taskKnownGroups() {
   var seen = {};
   state.tasklist.forEach(function (t) {
@@ -1778,12 +1792,100 @@ function pickGroup(i, gi) {
   renderTasks();
 }
 
+/* ===== 批量选择与批量操作（纯页面层，只改 state，不碰推送格式） ===== */
+function taskSelCount() {
+  var n = 0;
+  state.tasklist.forEach(function (t) { if (taskSel.has(t)) n++; });
+  return n;
+}
+function toggleTaskSel(i, checked) {
+  var t = state.tasklist[i];
+  if (!t) return;
+  if (checked) taskSel.add(t); else taskSel.delete(t);
+  renderTasks();
+}
+function taskSelAll(checked) {
+  taskFiltered(state.tasklist, taskQuery).forEach(function (it) {
+    if (checked) taskSel.add(it.t); else taskSel.delete(it.t);
+  });
+  renderTasks();
+}
+function taskSelGroup(gi, checked) {
+  var g = taskGroupsCache[gi];
+  if (!g) return;
+  g.items.forEach(function (it) {
+    if (checked) taskSel.add(it.t); else taskSel.delete(it.t);
+  });
+  renderTasks();
+}
+function taskSelClear() {
+  taskSel.clear();
+  taskBatchMenu = false;
+  renderTasks();
+}
+function taskBatchBarHtml() {
+  var n = taskSelCount();
+  if (!n) return '';
+  var btns = taskKnownGroups().map(function (g, gi) {
+    return '<button type="button" onclick="batchSetGroup(' + gi + ')">' + esc(g) + '</button>';
+  }).join('');
+  return '<div class="batch-bar"><b>已选 ' + n + ' 项</b>'
+    + '<span style="position:relative;display:inline-block">'
+    + '<button type="button" class="mini" onclick="batchGroupMenuToggle()">批量设分组</button>'
+    + (taskBatchMenu ? '<div class="grp-menu">'
+      + (btns || '<span class="empty" style="display:block;padding:6px 10px">还没有任何分组</span>')
+      + '<button type="button" onclick="batchSetGroup(-1)">清除分组</button>'
+      + '<button type="button" onclick="batchNewGroup()">新建分组…</button>'
+      + '</div>' : '')
+    + '</span>'
+    + '<button type="button" class="del" onclick="batchDelTasks()">批量删除</button>'
+    + '<button type="button" class="mini" onclick="taskSelClear()">取消选择</button>'
+    + '</div>';
+}
+function batchGroupMenuToggle() {
+  taskBatchMenu = !taskBatchMenu;
+  renderTasks();
+}
+function batchSetGroup(gi) {
+  taskSelApplyGroup(gi >= 0 ? (taskKnownGroups()[gi] || '') : '');
+}
+async function batchNewGroup() {
+  var g = await uiPrompt('输入新分组名（将应用到已选的 ' + taskSelCount() + ' 个任务）：', '', '应用',
+    { plain: true, rows: 2, placeholder: '分组名，如：剧集' });
+  g = String(g || '').trim();
+  if (!g) return;
+  taskSelApplyGroup(g);
+}
+function taskSelApplyGroup(g) {
+  g = String(g || '').trim();
+  taskSel.forEach(function (t) {
+    if (g) t.group = g; else delete t.group;
+  });
+  taskBatchMenu = false;
+  syncOutput();
+  renderTasks();
+}
+async function batchDelTasks() {
+  var n = taskSelCount();
+  if (!n) return;
+  var go = await uiConfirm('删除已选的 ' + n + ' 个任务？\n· 删除后不可撤销\n· 未推送前不影响青龙上的配置');
+  if (!go) return;
+  for (var k = state.tasklist.length - 1; k >= 0; k--) {
+    if (taskSel.has(state.tasklist[k])) state.tasklist.splice(k, 1);
+  }
+  taskSel.clear();
+  taskBatchMenu = false;
+  renderTasks(); syncOutput();
+}
+
 function renderTasks() {
   var box = document.getElementById('tkList');
   var total = state.tasklist.length;
   var vis = taskFiltered(state.tasklist, taskQuery);
   var fc = document.getElementById('tkFilterCount');
   if (fc) fc.textContent = (taskQuery && vis.length !== total) ? ('匹配 ' + vis.length + '/' + total) : '';
+  var selAllEl = document.getElementById('tkSelAll');
+  if (selAllEl) selAllEl.checked = !!vis.length && vis.every(function (it) { return taskSel.has(it.t); });
   if (!total) {
     box.innerHTML = '<div class="empty">还没有任务，点下面按钮添加。</div>';
   } else if (!vis.length) {
@@ -1805,7 +1907,10 @@ function renderTasks() {
       taskGroupsCache = groups;
       rowsHtml = groups.map(function (g, gi) {
         var folded = !!taskGroupFolded[g.name];
+        var gAll = g.items.every(function (it) { return taskSel.has(it.t); });
         return '<div class="grp"><div class="grp-head" onclick="toggleTaskGroup(' + gi + ')" title="收起/展开该分组">'
+          + '<input type="checkbox" class="tk-sel" ' + (gAll ? 'checked' : '')
+          + ' onclick="event.stopPropagation()" onchange="taskSelGroup(' + gi + ',this.checked)" title="全选/取消全选该分组">'
           + '<b>' + esc(g.name) + '</b> <span class="badge">' + g.items.length + '</span>'
           + '<span class="grp-arrow">' + (folded ? '▸' : '▾') + '</span></div>'
           + (folded ? '' : g.items.map(function (it) { return taskRowHtml(it.i, it.t); }).join(''))
@@ -1814,7 +1919,7 @@ function renderTasks() {
     } else {
       rowsHtml = vis.map(function (it) { return taskRowHtml(it.i, it.t); }).join('');
     }
-    box.innerHTML = dl + rowsHtml;
+    box.innerHTML = dl + taskBatchBarHtml() + rowsHtml;
   }
   document.getElementById('tkCount').textContent = total;
 }
@@ -1823,7 +1928,10 @@ function renderTasks() {
    保证 onclick 处理函数与 tkRow/tn 等 id 不因过滤错位） */
 function taskRowHtml(i, t) {
       var banText = t.shareurl_ban ? String(t.shareurl_ban) : '';
-      var head = '<div class="row-head" onclick="taskHeadClick(event,' + i + ')"><span title="' + esc((t.taskname || '未命名') + ' · ' + (t.savepath || '/（根目录）')) + '">#' + (i + 1)
+      var head = '<div class="row-head" onclick="taskHeadClick(event,' + i + ')">'
+        + '<input type="checkbox" class="tk-sel" ' + (taskSel.has(t) ? 'checked' : '')
+        + ' onchange="toggleTaskSel(' + i + ',this.checked)" title="勾选后可用列表上方的批量操作">'
+        + '<span title="' + esc((t.taskname || '未命名') + ' · ' + (t.savepath || '/（根目录）')) + '">#' + (i + 1)
         + ' · <b id="tt' + i + '">' + esc(t.taskname || '未命名') + '</b>'
         + ' <span class="task-summary" id="sum' + i + '">' + esc(t.savepath || '/（根目录）') + '</span>'
         + ' <span class="badge warn" id="ban' + i + '"'
@@ -1866,6 +1974,12 @@ function taskRowHtml(i, t) {
         + 'oninput="updTask(' + i + ',\'replace\',this.value)">'
         + '<label class="chk" title="保存时只比较文件名部分，01.mp4 和 01.mkv 视为同一文件，不重复转存"><input type="checkbox" '
         + (t.ignore_extension ? 'checked' : '') + ' onchange="updTask(' + i + ',\'ignore_extension\',this.checked)">忽略后缀</label>'
+        + '</div></div>';
+      main += '<div class="frow" title="合季场景：文件名的季/集号与 TMDB 实际对不上时，强制季号覆盖文件名季号，集数偏移加到文件名提取的集号上（如文件名写第1集、实为第1季第13集 → 强制季 1 偏移 12）。AI 影视识别会自动判定并填写"><label>季集偏移</label><div class="fbody">'
+        + '<input type="text" value="' + esc(t.season || '') + '" placeholder="强制季号，可选" style="width:110px" '
+        + 'oninput="updTask(' + i + ',\'season\',this.value)">'
+        + '<input type="text" value="' + esc(t.ep_offset || '') + '" placeholder="集数偏移，可选" style="width:110px" '
+        + 'oninput="updTask(' + i + ',\'ep_offset\',this.value)">'
         + '</div></div>';
       main += '<div class="frow" title="只转存修改日期晚于此文件的文件，几百集大资源或容量不够时非常有用"><label>文件起始</label><div class="fbody">'
         + '<input type="text" value="' + esc(t.startfid || '') + '" placeholder="可选，起始文件 fid" '
@@ -2172,6 +2286,7 @@ async function delTask(i) {
   if (!t) return;
   var go = await uiConfirm('删除任务「' + (t.taskname || '未命名') + '」？\n· 删除后不可撤销\n· 未推送前不影响青龙上的配置');
   if (!go) return;
+  taskSel.delete(t);
   state.tasklist.splice(i, 1); renderTasks(); syncOutput();
 }
 function clearBan(i, rerender) {
@@ -2374,7 +2489,7 @@ function buildConfig(onlyIndex) {
   var tasks = [];
   var KNOWN_TASK_KEYS = ['taskname', 'shareurl', 'savepath', 'pattern', 'replace',
     'enddate', 'runweek', 'update_subdir', 'ignore_extension',
-    'update_subdir_resave_mode', 'startfid', 'addition'];
+    'update_subdir_resave_mode', 'startfid', 'addition', 'season', 'ep_offset'];
   state.tasklist.forEach(function (t, ti) {
     if (onlyIndex != null && ti !== onlyIndex) return;
     if (!t.shareurl && !t.taskname) return;
@@ -2390,6 +2505,8 @@ function buildConfig(onlyIndex) {
     if (t.ignore_extension) o.ignore_extension = true;
     if (t.update_subdir_resave_mode) o.update_subdir_resave_mode = true;
     if (t.startfid) o.startfid = t.startfid;
+    if (t.season) o.season = t.season;
+    if (t.ep_offset) o.ep_offset = t.ep_offset;
     if (t.addition && Object.keys(t.addition).length) o.addition = t.addition;
     // 保留运行时状态字段（如 shareurl_ban）及其他未知字段，避免推送时被裁掉
     Object.keys(t).forEach(function (k) {
@@ -2622,6 +2739,7 @@ function cfmResolve(v) {
   }
   cfmIsPrompt = false;
   document.getElementById('cfmInput').style.display = 'none';
+  document.getElementById('cfmChips').style.display = 'none';
   var fn = cfmResolveFn;
   cfmResolveFn = null;
   if (fn) fn(out);
@@ -2664,6 +2782,24 @@ function cfmShow(msg, isAlert, okText) {
 function uiAlert(msg) { return cfmShow(msg, true); }
 function uiConfirm(msg, okText) { return cfmShow(msg, false, okText); }
 var CFM_JSON_PH = '{"taskname":"剧集名","shareurl":"https://pan.quark.cn/s/xxxx","savepath":"/影视/剧集名"}';
+/* 输入弹窗快捷芯片：点选即填入输入框（AI 识别意图弹窗复用常用意图列表） */
+var CFM_CHIPS = [];
+function renderCfmChips(chips) {
+  CFM_CHIPS = Array.isArray(chips) ? chips.slice() : [];
+  var box = document.getElementById('cfmChips');
+  if (!CFM_CHIPS.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="cfm-chips-label">常用意图</div><div class="cfm-chip-row">'
+    + CFM_CHIPS.map(function (s, i) {
+      var t = s.length > 30 ? s.slice(0, 30) + '…' : s;
+      return '<span class="preset-chip" style="cursor:pointer" title="' + esc(s) + '" onclick="cfmChipPick(' + i + ')">' + esc(t) + '</span>';
+    }).join('') + '</div>';
+  box.style.display = 'block';
+}
+function cfmChipPick(i) {
+  var v = CFM_CHIPS[i];
+  if (v == null) return;
+  document.getElementById('cfmInput').value = v;
+}
 function uiPrompt(msg, initial, okText, opts) {
   cfmIsPrompt = true;
   var mask = document.getElementById('cfmMask');
@@ -2674,6 +2810,8 @@ function uiPrompt(msg, initial, okText, opts) {
   inp.value = initial || '';
   inp.placeholder = (opts && opts.placeholder) || CFM_JSON_PH;
   inp.rows = (opts && opts.rows) || 7;
+  inp.className = (opts && opts.plain) ? 'plain' : '';
+  renderCfmChips(opts && opts.chips);
   mask.classList.remove('cfm-alert');
   mask.classList.add('open');
   setTimeout(function () { inp.focus(); }, 60);
@@ -3017,6 +3155,10 @@ async function pvFetch(i, fid) {
       for (var k in t) task[k] = t[k];
       task.pattern = pvAiOverride.pattern;
       task.replace = pvAiOverride.replace;
+      // AI 识别的仅预览：连任务名/强制季号/集数偏移一并临时覆盖（不写入任务）
+      if (pvAiOverride.taskname) task.taskname = pvAiOverride.taskname;
+      if (pvAiOverride.season) task.season = pvAiOverride.season;
+      if (pvAiOverride.ep_offset) task.ep_offset = pvAiOverride.ep_offset;
     }
     var body = {
       shareurl: t.shareurl,
@@ -3127,10 +3269,12 @@ function renderPreview(r, i) {
   h += '</tbody></table>';
   h += '<div class="mb-hint" style="margin-top:10px">命中才会转存；改名按“正则匹配 → 正则替换”执行；“跳过”为保存目录已有同名文件；{I} 序号占位需运行时生成，预览中显示为占位符。</div>';
   if (pvAiOverride && pvAiOverride.i === i) {
-    h += '<div class="pv-warn" style="margin-top:8px">当前预览用的是 AI 生成的正则（尚未写入任务）</div>'
+    var pvTmdb = pvAiOverride.mode === 'tmdb';
+    h += '<div class="pv-warn" style="margin-top:8px">当前预览用的是 AI ' + (pvTmdb ? '识别' : '生成') + '的改名设置（尚未写入任务）</div>'
       + '<div class="toolbar" style="margin:8px 0 0">'
-      + '<button class="primary" onclick="aiApplyOverride()">✅ 应用到任务</button>'
-      + '<button onclick="aiBackToForm()">🔄 重新生成</button>'
+      + '<button class="primary" onclick="' + (pvTmdb ? 'tmdbApplyOverride()' : 'aiApplyOverride()') + '">✅ 应用到任务</button>'
+      + (pvTmdb ? '<button onclick="tmdbBackToResult()">← 返回识别结果</button>' : '')
+      + '<button onclick="' + (pvTmdb ? 'aiTmdbTask(' + i + ')' : 'aiBackToForm()') + '">🔄 重新生成</button>'
       + '</div>';
   }
   setModalBody(h);
@@ -3324,6 +3468,19 @@ async function aiTmdbTask(i) {
   if (!t) return;
   var title = String(t.taskname || '').trim();
   if (!t.shareurl && !title) { await uiAlert('请先填写分享链接或任务名：AI 需要影视标题信息'); return; }
+  /* 识别前先问改名意图：预填上次意图（与 AI 正则生成共享），留空用内置默认，取消则中止 */
+  var intent = await uiPrompt('AI 识别 · 改名意图（可选）\n· 一句话描述想要的规则，AI 生成正则时必须遵守；留空用内置默认，取消则中止', AI_LAST_INTENT, '开始识别',
+    { placeholder: '例如：只要 mp4 视频，去掉资源组前缀，改名保留季数集数', rows: 3, chips: AI_INTENTS, plain: true });
+  if (intent == null || intent === false) return;
+  intent = String(intent).trim();
+  if (intent) {
+    AI_LAST_INTENT = intent;
+    fetch('/_cfg', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ai_last_intent: intent })
+    }).catch(function () {});
+  }
   openModal('AI 影视识别',
     '<div class="res-hero info"><span class="big">⏳</span>' + (t.shareurl ? '正在读取分享文件名…' : '正在识别影视信息…') + '</div>',
     title || '未命名');
@@ -3351,29 +3508,51 @@ async function aiTmdbTask(i) {
       } catch (e) { /* 文件名读取失败不挡识别：只靠任务名 */ }
     }
   }
-  await tmdbQuery(i, title, names);
+  await tmdbQuery(i, title, names, intent);
 }
 
-async function tmdbQuery(i, title, names) {
+var TMDB_STEPS = ['提取文件名', '提取结果', 'TMDB 获取结果', 'AI 识别'];
+var TMDB_STEP_MS = [6000, 800, 1500]; // 各步估算耗时；到末步后保持当前态直到响应返回
+var tmdbWaitGen = 0;
+
+function tmdbStepsHtml(cur) {
+  return '<ul class="steps" id="tmdbWaitMark">' + TMDB_STEPS.map(function (n, k) {
+    var cls = k < cur ? 'done' : (k === cur ? 'cur' : '');
+    return '<li class="' + cls + '"><span class="st-ico">' + (k < cur ? '✓' : (k === cur ? '' : String(k + 1))) + '</span>' + n + '</li>';
+  }).join('') + '</ul>';
+}
+
+async function tmdbQuery(i, title, names, intent) {
   if (tmdbBusy) return;
   tmdbBusy = true;
-  setModalBody('<div class="res-hero info"><span class="big">⏳</span>AI 提取片名并查询 TMDB，通常需要几秒…</div>');
+  // 等待期按耗时估算逐格点亮步骤条（中继一次性返回，拿不到真实进度）
+  var gen = ++tmdbWaitGen;
+  setModalBody(tmdbStepsHtml(0));
+  var wi = 0;
+  var adv = function () {
+    wi += 1;
+    if (gen !== tmdbWaitGen) return; // 响应已到或新一轮识别已开始，停止动画
+    setModalBody(tmdbStepsHtml(wi));
+    if (wi < TMDB_STEPS.length - 1) setTimeout(adv, TMDB_STEP_MS[wi]);
+  };
+  setTimeout(adv, TMDB_STEP_MS[0]);
   try {
     var res = await fetch('/ai/tmdb', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ taskname: title, names: names })
+      body: JSON.stringify({ taskname: title, names: names, intent: intent || '' })
     });
     var r = await res.json();
     if (!r.ok) {
       setModalBody('<div class="res-hero err"><span class="big">⚠️</span>' + esc(r.message || '识别失败') + '</div>');
       return;
     }
-    tmdbCtx = { i: i, taskname: title, extracted: r.extracted, results: r.results || [], season_check: r.season_check, steps: r.steps || [], applied: {} };
+    tmdbCtx = { i: i, taskname: title, extracted: r.extracted, results: r.results || [], season_check: r.season_check, regex: r.regex, intent: r.intent, steps: r.steps || [], applied: {}, checked: {} };
     setModalBody(tmdbResultHtml());
   } catch (e) {
     setModalBody('<div class="res-hero err"><span class="big">⚠️</span>请求失败：' + esc(String(e.message || e)) + '</div>');
   } finally {
+    tmdbWaitGen++;
     tmdbBusy = false;
   }
 }
@@ -3381,16 +3560,21 @@ async function tmdbQuery(i, title, names) {
 function tmdbResultHtml() {
   var ex = tmdbCtx.extracted || {};
   var sc = tmdbCtx.season_check;
+  var rx = tmdbCtx.regex;
   var applied = tmdbCtx.applied || {};
   var list = (tmdbCtx.results || []).map(function (c, idx) {
     var ap = applied[idx] || {};
+    var ck = (tmdbCtx.checked && tmdbCtx.checked[idx]) || {};
     function frow(key, lbl, val, btn) {
       var done = ap[key];
-      // 弹性布局：标签+值占左侧，按钮强制贴右，三行按钮对齐成一列
-      return '<div class="pv-dir" style="margin:3px 0;display:flex;align-items:center;gap:6px">'
+      var on = ck[key] !== false; // 默认勾选，取消后「应用选中」跳过该项
+      // 弹性布局：勾选框+标签+值占左侧，按钮强制贴右，三行按钮对齐成一列
+      return '<div class="pv-dir" style="margin:3px 0;display:flex;align-items:center;gap:6px' + (on ? '' : ';opacity:.55') + '">'
+        + '<input type="checkbox" style="flex-shrink:0;margin:0"' + (on ? ' checked' : '') + (done ? ' disabled' : '')
+        + ' onchange="tmdbToggle(' + idx + ', \'' + key + '\', this.checked, this)">'
         + '<span class="pv-lbl" style="flex-shrink:0">' + lbl + '</span>'
         + '<span class="pv-pathv" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + val + '</span>'
-        + '<button class="mini" style="margin-left:auto;flex-shrink:0"' + (done ? ' disabled' : '')
+        + '<button class="mini" style="margin-left:auto;flex-shrink:0"' + (done || !on ? ' disabled' : '')
         + ' onclick="tmdbApplyField(' + idx + ', \'' + key + '\')">'
         + (done ? '已应用 ✓' : btn) + '</button>'
         + '</div>';
@@ -3405,28 +3589,43 @@ function tmdbResultHtml() {
       + frow('taskname', '任务名称', '<b>' + esc(c.taskname || c.name) + '</b>', '应用名称')
       + frow('group', '任务分组', c.group ? '<b>' + esc(c.group) + '</b>' : '（无）', '应用分组')
       + frow('savepath', '保存路径', esc(c.savepath), '应用路径')
+      + (rx ? frow('pattern', '匹配表达式', '<code>' + esc(rx.pattern) + '</code>', '应用正则')
+             + frow('replace', '替换模板', '<code>' + esc(rx.replace) + '</code>', '应用模板') : '')
       + '<div style="display:flex;gap:8px;margin:6px 0 0">'
-      + '<button class="primary mini" style="flex:1" onclick="tmdbApply(' + idx + ')">全部应用</button>'
+      + '<button class="primary mini" style="flex:1" onclick="tmdbApply(' + idx + ')">应用选中</button>'
+      + (rx ? '<button class="mini" style="flex:1" onclick="tmdbPreview(' + idx + ')">预览改名</button>' : '')
       + '<button class="mini" style="flex:1" onclick="aiTmdbTask(' + tmdbCtx.i + ')">重新生成</button>'
       + '</div>'
       + '</div>';
   }).join('');
   var steps = tmdbCtx.steps || [];
-  var stepsHtml = steps.length
-    ? '<div class="mb-hint"><b>识别过程：</b></div>'
-      + '<ol style="margin:2px 0 8px 20px;padding:0">'
-      + steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('')
-      + '</ol>'
-    : '';
-  return stepsHtml
-    + '<div class="mb-hint">AI 识别：<b>' + esc(ex.name || '') + '</b>'
+  // 识别流程只在等待弹窗展示；结果弹窗不重复流程，摘要精简为一行，
+  // 仅保留需要人工注意的警告/失败信息作为短警告条
+  var warns = steps.filter(function (s) { return s.indexOf('警告') >= 0 || s.indexOf('失败') >= 0; });
+  var brief = '<b>' + esc(ex.name || '') + '</b>'
     + (ex.type === 'tv' ? ' · 剧集 第' + esc(String(ex.season || 1)) + '季' : ' · 电影')
-    + (ex.year ? ' · ' + esc(String(ex.year)) : '')
-    + (ex.group ? ' · 分组 <span class="pv-badge">' + esc(ex.group) + '</span>' : '')
-    + (sc ? '。季核对（以 TMDB 为准）：<b>第' + esc(String(sc.season)) + '季</b>'
-        + (sc.reason ? ' · ' + esc(sc.reason) : '') : '')
-    + '。可逐项应用，或点「全部应用」一次填入任务名称、分组与保存路径：</div>'
+    + (ex.year ? ' · ' + esc(String(ex.year)) : '');
+  if (sc) brief += ' · 季核对为第' + esc(String(sc.season)) + '季';
+  if (rx) brief += ' · 改名正则已生成';
+  if (sc) {
+    brief += '，强制季号 ' + esc(String(sc.season));
+    if (sc.ep_offset) brief += '，集数偏移 ' + esc(String(sc.ep_offset > 0 ? '+' + sc.ep_offset : sc.ep_offset));
+  }
+  return '<div class="mb-hint">AI 识别：' + brief + '。可逐项应用，或勾选后点「应用选中」一次填入：</div>'
+    + warns.map(function (s) { return '<div class="mb-hint">⚠️ ' + esc(s) + '</div>'; }).join('')
     + list;
+}
+
+/* 勾选框切换：记录选中态并即时置灰/恢复该行，不重渲染整卡（已应用的行勾选框已禁用） */
+function tmdbToggle(idx, key, on, el) {
+  if (!tmdbCtx || !tmdbCtx.checked) return;
+  if (!tmdbCtx.checked[idx]) tmdbCtx.checked[idx] = {};
+  tmdbCtx.checked[idx][key] = on;
+  var row = el && el.parentNode;
+  if (!row) return;
+  row.style.opacity = on ? '' : '0.55';
+  var btn = row.querySelector('button');
+  if (btn) btn.disabled = !on;
 }
 
 function tmdbApplyField(idx, field) {
@@ -3436,6 +3635,8 @@ function tmdbApplyField(idx, field) {
   if (field === 'taskname' && c.taskname) updTask(tmdbCtx.i, 'taskname', c.taskname);
   else if (field === 'group') { if (c.group) t.group = c.group; else delete t.group; }
   else if (field === 'savepath') updTask(tmdbCtx.i, 'savepath', c.savepath);
+  else if (field === 'pattern' && tmdbCtx.regex) updTask(tmdbCtx.i, 'pattern', tmdbCtx.regex.pattern);
+  else if (field === 'replace' && tmdbCtx.regex) updTask(tmdbCtx.i, 'replace', tmdbCtx.regex.replace);
   else return;
   renderTasks();
   if (!tmdbCtx.applied) tmdbCtx.applied = {};
@@ -3447,12 +3648,64 @@ function tmdbApplyField(idx, field) {
 function tmdbApply(idx) {
   if (!tmdbCtx || !tmdbCtx.results || !tmdbCtx.results[idx]) return;
   var c = tmdbCtx.results[idx];
-  if (c.taskname) updTask(tmdbCtx.i, 'taskname', c.taskname);
-  updTask(tmdbCtx.i, 'savepath', c.savepath);
+  var ck = (tmdbCtx.checked && tmdbCtx.checked[idx]) || {};
+  var sel = function (k) { return ck[k] !== false; }; // 应用选中：未勾选的字段跳过
+  if (sel('taskname') && c.taskname) updTask(tmdbCtx.i, 'taskname', c.taskname);
+  if (sel('savepath')) updTask(tmdbCtx.i, 'savepath', c.savepath);
   var t = state.tasklist[tmdbCtx.i];
-  if (c.group) t.group = c.group; else delete t.group;
+  if (sel('group')) { if (c.group) t.group = c.group; else delete t.group; }
+  // 季核对候选：随「保存路径」的勾选连带写入强制季号与集数偏移（合季场景改名时生效）
+  var sc = tmdbCtx.season_check;
+  if (sel('savepath') && sc && c.checked) {
+    if (sc.season) t.season = sc.season;
+    if (sc.ep_offset) t.ep_offset = sc.ep_offset;
+  }
+  // 一体化改名正则：按勾选回写；任务已有手写正则时先确认再覆盖
+  var rx = tmdbCtx.regex;
+  if (rx && (sel('pattern') || sel('replace'))) {
+    var doRx = function () {
+      if (sel('pattern')) updTask(tmdbCtx.i, 'pattern', rx.pattern);
+      if (sel('replace')) updTask(tmdbCtx.i, 'replace', rx.replace);
+      renderTasks();
+    };
+    if ((t.pattern || '').trim() || (t.replace || '').trim()) {
+      uiConfirm('AI 改名正则会覆盖任务当前保存规则：\n· 匹配表达式：' + (t.pattern || '（空）')
+        + '\n· 替换表达式：' + (t.replace || '（空）')
+        + '\n仍要应用吗？', '覆盖应用').then(function (okc) {
+        if (okc) doRx();
+      });
+    } else doRx();
+  }
   renderTasks();
   closeModal();
+}
+
+/* 预览改名：用识别结果（任务名/季/偏移/正则）临时覆盖任务打开预览，不写入任务字段 */
+async function tmdbPreview(idx) {
+  if (!tmdbCtx || !tmdbCtx.results || !tmdbCtx.results[idx] || !tmdbCtx.regex) return;
+  var c = tmdbCtx.results[idx];
+  var sc = tmdbCtx.season_check;
+  var o = { i: tmdbCtx.i, pattern: tmdbCtx.regex.pattern, replace: tmdbCtx.regex.replace, mode: 'tmdb', idx: idx };
+  if (c.taskname) o.taskname = c.taskname;
+  if (sc && c.checked) {
+    if (sc.season) o.season = sc.season;
+    if (sc.ep_offset) o.ep_offset = sc.ep_offset;
+  }
+  pvAiOverride = o;
+  await pvFetch(tmdbCtx.i, '');
+}
+/* 预览工具条：把本次预览所用的识别结果应用到任务（等价「应用选中」） */
+function tmdbApplyOverride() {
+  if (!pvAiOverride || pvAiOverride.mode !== 'tmdb') return;
+  var idx = pvAiOverride.idx;
+  pvAiOverride = null;
+  tmdbApply(idx);
+}
+/* 预览工具条：返回 AI 识别结果弹窗（重渲染已有 tmdbCtx，不重复调 AI/TMDB） */
+function tmdbBackToResult() {
+  if (!tmdbCtx) return;
+  pvAiOverride = null;
+  setModalBody(tmdbResultHtml());
 }
 
 /* ============================================================

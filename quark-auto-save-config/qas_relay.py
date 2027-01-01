@@ -313,8 +313,8 @@ def magic_regex_conv(magic_regex, pattern, replace):
     return pattern, replace
 
 
-def magic_sub(magic_variable, pattern, replace, file_name):
-    """魔法正则、变量替换（移植自上游 MagicRename.sub）"""
+def magic_sub(magic_variable, pattern, replace, file_name, season=None, ep_offset=0):
+    """魔法正则、变量替换（移植自上游 MagicRename.sub；season/ep_offset 为强制季号与集数偏移）"""
     if not replace:
         return file_name
     for key, p_list in magic_variable.items():
@@ -326,6 +326,12 @@ def magic_sub(magic_variable, pattern, replace, file_name):
                 match = re.search(p, file_name)
                 if match:
                     value = match.group()
+                    # 强制季号：{SXX}/{S} 用指定季号覆盖文件名提取值
+                    if key in ("{SXX}", "{S}") and season:
+                        value = ("S%02d" % season) if key == "{SXX}" else str(season).zfill(len(value))
+                    # 集数偏移：合季差值（文件名第1集实为第13集 → +12）
+                    elif key == "{E}" and ep_offset:
+                        value = str(int(value) + ep_offset).zfill(len(value))
                     if key == "{DATE}":
                         value = "".join(ch for ch in value if ch.isdigit())
                         value = str(datetime.datetime.now().year)[: max(0, 8 - len(value))] + value
@@ -334,7 +340,7 @@ def magic_sub(magic_variable, pattern, replace, file_name):
         if key == "{TASKNAME}":
             replace = replace.replace(key, magic_variable.get("{TASKNAME}", ""))
         elif key == "{SXX}" and not match:
-            replace = replace.replace(key, "S01")
+            replace = replace.replace(key, "S%02d" % season if season else "S01")
         elif key == "{I}":
             continue
         else:
@@ -417,6 +423,15 @@ def quark_preview(cookie, shareurl, task, magic_regex, fid=""):
 
     magic_variable = dict(DEFAULT_MAGIC_VARIABLE)
     magic_variable["{TASKNAME}"] = task.get("taskname", "")
+    # 强制季号/集数偏移（合季场景；引擎 MagicRename.set_season_offset 同款语义）
+    try:
+        force_season = int(task.get("season") or 0)
+    except (TypeError, ValueError):
+        force_season = 0
+    try:
+        ep_offset = int(task.get("ep_offset") or 0)
+    except (TypeError, ValueError):
+        ep_offset = 0
 
     out = []
     matched = 0
@@ -433,7 +448,8 @@ def quark_preview(cookie, shareurl, task, magic_regex, fid=""):
         item = {"name": name, "dir": isdir, "size": f.get("size", 0), "match": hit, "fid": f.get("fid", "")}
         if hit:
             matched += 1
-            re_name = name if isdir else magic_sub(magic_variable, pattern, replace, name)
+            re_name = name if isdir else magic_sub(magic_variable, pattern, replace, name,
+                                                   season=force_season or None, ep_offset=ep_offset)
             item["re_name"] = re_name
             exists = magic_is_exists(re_name, dir_names,
                                      bool(task.get("ignore_extension")) and not isdir)
@@ -595,15 +611,28 @@ TMDB_SYSTEM_PROMPT = (
 TMDB_RECHECK_PROMPT = (
     "你是影视核对助手。用户会给出网盘分享的标题、部分文件名，以及若干 TMDB 候选的准确数据"
     "（正式名称、tmdb id、年份；剧集还有每季的集数与首播日期），可能还附有分组生成规则。"
-    "请完成两项核对（一切以 TMDB 数据为准，不要用文件名里猜的数据）："
+    "请完成三项核对（一切以 TMDB 数据为准，不要用文件名里猜的数据）："
     "1）季核对（仅剧集）：文件名里写的季/集号未必可靠——动画常见绝对集数编号"
     "（文件名写第26集，实际可能是第1季第26集，也可能是第2季第1集），季号也可能被合集/"
     "特别篇干扰。请对照文件名里的集号范围与各季集数，判断这些文件实际属于哪部候选剧的"
     "第几季；没有文件名或无法可靠判断时 tmdb_id 给 0。"
-    "2）分组判定：若附有分组生成规则，按规则依据每个候选的 TMDB 准确数据（如本季首播"
+    "2）改名正则与集数偏移（有文件名时）：为该分享的视频/字幕文件一并生成改名正则，填进 regex。"
+    "pattern=Python 正则（re.search 语义、raw 字符串），须匹配这些视频/字幕文件名"
+    "（建议以扩展名锚定结尾，如 .*\\.(mp4|mkv|ts|ass|srt)$）；replace=变量式替换模板（禁止 \\1 "
+    "反向引用），可用变量：{TASKNAME}=影视名、{SXX}=季号（两位补零）、{E}=集数、{EXT}=扩展名。"
+    "剧集的 replace 必须同时含 {SXX} 和 {E}（如 {TASKNAME}.{SXX}E{E}.{EXT}），电影不含 {E}"
+    "（如 {TASKNAME}.{EXT}）。改名引擎会从【原文件名】按固定优先级提取 {E} 的值：S01E05 式 E "
+    "后数字 → E05 → EP05 → 第X集/期/话/部/篇 → 数字紧跟集/期/话/部/篇 → 其他独立数字。"
+    "ep_offset 必须依据你写的 replace 来算：按上述优先级从文件名提取出数字 X，则真实集号="
+    "X+ep_offset（合季：文件名写第1集、实为第1季第13集 → ep_offset=12）；replace 不含 {E} 时 "
+    "ep_offset 恒为 0；无差值或判断不了给 0。若附有改名意图（必须遵守），"
+    "pattern/replace 必须在满足该意图的前提下生成（意图优先于上述剧集/电影的默认 replace 规则）。"
+    "3）分组判定：若附有分组生成规则，按规则依据每个候选的 TMDB 准确数据（如本季首播"
     "日期、年份）为每个候选分别给出分组名，填进 groups（键为该候选的 tmdb id 字符串）；"
     "无规则时 groups 给空对象。只输出一个 JSON 对象，不要任何解释：\n"
-    '{"tmdb_id": 123, "season": 2, "reason": "判定依据，一句话", "groups": {"123": "分组名"}}'
+    '{"tmdb_id": 123, "season": 2, "ep_offset": 12, '
+    '"regex": {"pattern": "Python正则", "replace": "变量模板"}, '
+    '"reason": "判定依据，一句话", "groups": {"123": "分组名"}}'
 )
 
 TMDB_DEFAULT_PATH = "/{类型}/{片名} ({年份}) [tmdbid-{tmdb}]/{季}"
@@ -670,7 +699,7 @@ def _tmdb_seasons(base, key, tv_id):
     return seasons
 
 
-def ai_tmdb(cfg, taskname, names):
+def ai_tmdb(cfg, taskname, names, intent=None):
     """AI 从乱标题提取片名/年份/类型 → TMDB 搜索 → 返回候选列表与规范保存路径建议"""
     if not (cfg.get("tmdb_key") or "").strip():
         return {"ok": False, "message": "TMDB API Key 尚未配置：请到「AI 助手」卡片填写（themoviedb.org 免费注册）"}
@@ -778,9 +807,15 @@ def ai_tmdb(cfg, taskname, names):
         name, ("（%s 年）" % year) if year else "", len(results)))
 
     # 第二轮 AI：此时 TMDB 准确数据已在手（正式名称/ID/季结构/首播日期），
-    # 一次调用同时完成季核对（剧集）与按规则判定分组（一切以 TMDB 数据为准）
+    # 一次调用同时完成季核对（剧集）、生成改名正则与按规则判定分组（一切以 TMDB 数据为准）
     season_check = None
-    if (endpoint == "tv" and shown) or group_rule:
+    regex_res = None
+    # 意图来源：请求显式携带优先（空串=明确不用意图）；未携带时回退配置记住的 ai_last_intent
+    if intent is None:
+        intent = (cfg.get("ai_last_intent") or "").strip()
+    else:
+        intent = str(intent).strip()
+    if shown or group_rule:
         if endpoint == "tv":
             # 拉各候选的 TMDB 季结构（普通 HTTP 请求，非 AI）
             for item in results:
@@ -803,6 +838,8 @@ def ai_tmdb(cfg, taskname, names):
             user_msg2 += "\nTMDB 候选（一切以此数据为准）：\n" + "\n".join(cand_lines)
             if group_rule:
                 user_msg2 += "\n分组生成规则（必须遵守）：\n" + group_rule
+            if intent:
+                user_msg2 += "\n改名意图（必须遵守）：\n" + intent
             o2 = _ai_extract_json(_ai_chat(cfg, [
                 {"role": "system", "content": TMDB_RECHECK_PROMPT},
                 {"role": "user", "content": user_msg2},
@@ -811,7 +848,11 @@ def ai_tmdb(cfg, taskname, names):
                 cid = int(o2.get("tmdb_id") or 0)
                 cseason = int(o2.get("season") or 0)
                 if cid and cseason >= 1:
-                    season_check = {"tmdb_id": cid, "season": cseason,
+                    try:
+                        coffset = int(o2.get("ep_offset") or 0)
+                    except (TypeError, ValueError):
+                        coffset = 0
+                    season_check = {"tmdb_id": cid, "season": cseason, "ep_offset": coffset,
                                     "reason": str(o2.get("reason") or "").strip()}
             groups = o2.get("groups")
             if isinstance(groups, dict):
@@ -819,16 +860,75 @@ def ai_tmdb(cfg, taskname, names):
                     g = str(groups.get(str(item["tmdb_id"])) or "").strip()
                     if g:
                         item["group"] = g
+            # 识别+正则一体化：解析改名正则（AI 依据自己写的 replace 判偏移，两说不脱节）
+            ro = o2.get("regex")
+            if isinstance(ro, dict):
+                rp = str(ro.get("pattern") or "").strip()
+                rr = str(ro.get("replace") or "").strip()
+                if rp and rr:
+                    regex_res = {"pattern": rp, "replace": rr}
             parts = []
             if endpoint == "tv":
                 if season_check:
-                    parts.append("季核对为第%d季（%s）" % (season_check["season"], season_check["reason"]))
+                    p = "季核对为第%d季（%s）" % (season_check["season"], season_check["reason"])
+                    if season_check.get("ep_offset"):
+                        p += "；集数偏移 %+d：{E} 提取的文件名集号加该偏移=真实集号" % season_check["ep_offset"]
+                    parts.append(p)
                 else:
                     parts.append("季未修正（沿用第一轮第%d季）" % season)
+            if regex_res:
+                parts.append("改名正则已生成（pattern+变量式 replace%s）"
+                             % ("，已按意图" if intent else ""))
             if group_rule:
                 gs = sorted({item["group"] for item in results if item.get("group")})
                 parts.append("分组判定：" + ("、".join(gs) if gs else "均未给出分组"))
-            steps.append("AI 第二轮判定：" + "；".join(parts))
+            if parts:
+                steps.append("AI 第二轮判定：" + "；".join(parts))
+            # 服务端自检：用引擎同款 {E} 提取链对每个文件名模拟改名，异常时警告并建议人工核对
+            if regex_res and shown:
+                sc_warns, sc_ok = [], 0
+                try:
+                    ep_count = 0
+                    if season_check:
+                        for item in results:
+                            if item["tmdb_id"] == season_check["tmdb_id"]:
+                                for si in item.get("seasons") or []:
+                                    if si["season_number"] == season_check["season"]:
+                                        ep_count = si["episode_count"] or 0
+                    media_exts = (".mp4", ".mkv", ".mov", ".m4v", ".avi", ".wmv", ".flv",
+                                  ".ts", ".mpeg", ".mpg", ".webm", ".rmvb", ".iso",
+                                  ".ass", ".srt", ".ssa", ".vtt", ".sub")
+                    for n in shown:
+                        if not n.lower().endswith(media_exts):
+                            continue  # 海报等非视频/字幕文件本就不该被 pattern 命中，不参与自检
+                        if not re.search(regex_res["pattern"], n):
+                            sc_warns.append("「%s」未被 pattern 匹配" % n)
+                            continue
+                        if "{E}" not in regex_res["replace"]:
+                            sc_ok += 1
+                            continue
+                        ev = None
+                        for pe in DEFAULT_MAGIC_VARIABLE["{E}"]:
+                            m2 = re.search(pe, n)
+                            if m2:
+                                ev = int(m2.group())
+                                break
+                        if ev is None:
+                            sc_warns.append("「%s」按引擎优先级提取不到集号" % n)
+                            continue
+                        offset = season_check["ep_offset"] if season_check else 0
+                        real = ev + offset
+                        if ep_count and not (1 <= real <= ep_count):
+                            sc_warns.append("「%s」提取集号 %d 加偏移 %+d=%d，超出第%d季共%d集"
+                                            % (n, ev, offset, real, season_check["season"], ep_count))
+                            continue
+                        sc_ok += 1
+                except re.error as e:
+                    sc_warns.append("pattern 无法编译：" + str(e))
+                if sc_warns:
+                    steps.append("正则自检警告：%s；建议人工核对保存规则" % "；".join(sc_warns))
+                else:
+                    steps.append("正则自检：%d 个文件名模拟改名通过" % sc_ok)
         except Exception:
             steps.append("AI 第二轮失败：季/分组沿用第一轮结果")  # 不挡主流程
     if endpoint == "tv":
@@ -861,6 +961,10 @@ def ai_tmdb(cfg, taskname, names):
     }
     if season_check:
         out["season_check"] = season_check
+    if regex_res:
+        out["regex"] = regex_res
+    if intent:
+        out["intent"] = intent
     return out
 
 
@@ -998,6 +1102,7 @@ class Handler(BaseHTTPRequestHandler):
                 read_cfg(),
                 (body.get("taskname") or "").strip(),
                 body.get("names") if isinstance(body.get("names"), list) else [],
+                body.get("intent") if isinstance(body.get("intent"), str) else None,
             )
             return self._send_json(200, result)
         if path in ("/", "/index.html"):

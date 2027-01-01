@@ -218,10 +218,17 @@ class MagicRename:
         self.magic_regex.update(magic_regex)
         self.magic_variable.update(magic_variable)
         self.dir_filename_dict = {}
+        self.force_season = None  # 强制季号（合季场景：文件名季号不可信）
+        self.ep_offset = 0  # 集数偏移：{E} 提取值 + 偏移（合季差值）
 
     def set_taskname(self, taskname):
         """设置任务名称"""
         self.magic_variable["{TASKNAME}"] = taskname
+
+    def set_season_offset(self, season, ep_offset):
+        """设置强制季号与集数偏移（AI 影视识别按 TMDB 数据判定后回填）"""
+        self.force_season = season
+        self.ep_offset = ep_offset
 
     def magic_regex_conv(self, pattern, replace):
         """魔法正则匹配"""
@@ -246,6 +253,12 @@ class MagicRename:
                         if match:
                             # 匹配成功，替换为匹配到的值
                             value = match.group()
+                            # 强制季号：{SXX}/{S} 用任务指定季号覆盖文件名提取值
+                            if key in ("{SXX}", "{S}") and self.force_season:
+                                value = ("S%02d" % self.force_season) if key == "{SXX}" else str(self.force_season).zfill(len(value))
+                            # 集数偏移：合季差值（文件名第1集实为第13集 → +12）
+                            elif key == "{E}" and self.ep_offset:
+                                value = str(int(value) + self.ep_offset).zfill(len(value))
                             # 日期格式处理：补全、格式化
                             if key == "{DATE}":
                                 value = "".join(
@@ -260,7 +273,7 @@ class MagicRename:
                 if key == "{TASKNAME}":
                     replace = replace.replace(key, self.magic_variable["{TASKNAME}"])
                 elif key == "{SXX}" and not match:
-                    replace = replace.replace(key, "S01")
+                    replace = replace.replace(key, "S%02d" % self.force_season if self.force_season else "S01")
                 elif key == "{I}":
                     continue
                 else:
@@ -921,6 +934,16 @@ class Quark:
         # 文件命名类
         mr = MagicRename(CONFIG_DATA.get("magic_regex", {}))
         mr.set_taskname(task["taskname"])
+        # 强制季号/集数偏移（合季场景，AI 影视识别按 TMDB 数据判定后写入任务）
+        try:
+            force_season = int(task.get("season") or 0)
+        except (TypeError, ValueError):
+            force_season = 0
+        try:
+            ep_offset = int(task.get("ep_offset") or 0)
+        except (TypeError, ValueError):
+            ep_offset = 0
+        mr.set_season_offset(force_season or None, ep_offset)
 
         # 魔法正则转换
         pattern, replace = mr.magic_regex_conv(

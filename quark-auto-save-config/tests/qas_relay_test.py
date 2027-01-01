@@ -19,6 +19,8 @@ qas_relay.py 中继逻辑自检（离线，无需网络/青龙）
         link_fid 不变
     R6  改名结果与保存目录已有文件重名（exists 标记、忽略扩展名模式；
         新增 exists_full 含完整文件名，页面展示用）
+    R7  强制季号 + 集数偏移（合季场景）：{E} 提取的集号加偏移后回填，
+        {SXX} 未命中时用强制季号兜底（不再固定回退 S01）
 
 函数层补充（V 组）——quark_preview 用户可感知错误路径：
     链接缺 pwd_id、cookie 为空、stoken 获取失败、分享详情接口失败、
@@ -236,6 +238,31 @@ def case_r6_exists_flag():
           json.dumps(m, ensure_ascii=False))
     check("不重名时无 exists_full 字段",
           r.get("ok") and m and "exists_full" not in m[0],
+          json.dumps(m, ensure_ascii=False))
+
+
+def case_r7_season_offset():
+    print("[R7] 强制季号 + 集数偏移（合季场景）")
+    install_fake({L2: (FILES, FULL_PATH)})
+    task = dict(TASK_TVM, season=2, ep_offset=12)
+    r = qas_relay.quark_preview("__uid=1", SHARE_URL, task, TVM)
+    m = [f for f in (r.get("list") or []) if f.get("match")]
+    check("强制季+偏移：第01集 → 剧.S02E13.mp4（01+12=13，S02 覆盖回退）",
+          r.get("ok") and m and m[0].get("re_name") == "剧.S02E13.mp4",
+          json.dumps(m, ensure_ascii=False))
+    task = dict(TASK_TVM, ep_offset=12)
+    r = qas_relay.quark_preview("__uid=1", SHARE_URL, task, TVM)
+    m = [f for f in (r.get("list") or []) if f.get("match")]
+    check("仅偏移不强制季：{SXX} 回退 S01 → 剧.S01E13.mp4",
+          r.get("ok") and m and m[0].get("re_name") == "剧.S01E13.mp4",
+          json.dumps(m, ensure_ascii=False))
+    files = [{"fid": "fz", "file_name": "第26集.mp4", "dir": False, "size": 100}]
+    install_fake({L2: (files, FULL_PATH)})
+    task = dict(TASK_TVM, season=2, ep_offset=-25)
+    r = qas_relay.quark_preview("__uid=1", SHARE_URL, task, TVM)
+    m = [f for f in (r.get("list") or []) if f.get("match")]
+    check("负偏移：第26集 → 剧.S02E01.mp4（26-25=1，按原宽度补零）",
+          r.get("ok") and m and m[0].get("re_name") == "剧.S02E01.mp4",
           json.dumps(m, ensure_ascii=False))
 
 
@@ -1145,12 +1172,17 @@ def case_i_ai_http(tmpdir, relay_url):
 
             # 两段式季核对：剧集 + 文件名 → 拉各候选 TMDB 季结构 → 第二轮 AI 修正季号
             ai_calls = []
+            ai_users = []
 
             def chat_seq(cfg, messages):
                 ai_calls.append(messages[0]["content"])
+                ai_users.append(messages[-1]["content"])
                 if len(ai_calls) == 1:
                     return '{"name": "测试剧", "year": "2021", "type": "tv", "season": 2}'
-                return '{"tmdb_id": 123, "season": 1, "reason": "文件名第26集超出第2季12集，实为第1季第26集", "groups": {"123": "2020年代剧集"}}'
+                return ('{"tmdb_id": 123, "season": 1, "ep_offset": 12, '
+                        '"reason": "文件名第26集超出第2季12集，实为第1季第26集", '
+                        '"regex": {"pattern": ".*\\\\.(mp4|mkv)$", "replace": "{TASKNAME}.{SXX}E{E}.{EXT}"}, '
+                        '"groups": {"123": "2020年代剧集"}}')
 
             def tmdb_dispatch(url):
                 if "/3/search/tv" in url:
@@ -1169,6 +1201,7 @@ def case_i_ai_http(tmpdir, relay_url):
                 json.dump({"ai_url": "https://ai.example/v4/chat/completions",
                            "ai_key": "sk-test", "ai_model": "glm-4-flash",
                            "tmdb_key": "tmdbk",
+                           "ai_last_intent": "视频和字幕都重命名成「任务名 SxxExx.扩展名」格式",
                            "tmdb_path": "/{分组}/{片名} ({年份}) [tmdbid-{tmdb}]/{季}"}, f)
             code, body = _req(relay_url + "ai/tmdb", method="POST",
                               data=json.dumps({"taskname": "测试剧",
@@ -1180,6 +1213,7 @@ def case_i_ai_http(tmpdir, relay_url):
                   and o.get("ok") is True
                   and o["season_check"]["tmdb_id"] == 123
                   and o["season_check"]["season"] == 1
+                  and o["season_check"]["ep_offset"] == 12
                   and "第26集" in o["season_check"]["reason"],
                   str((code, o, ai_calls)))
             check("季核对后：任务名只留片名（不带第n季后缀），路径用修正季号（Season 01），年份取本季首播（2020），候选标记已核对、分组用第二轮结果",
@@ -1196,8 +1230,57 @@ def case_i_ai_http(tmpdir, relay_url):
                   and "TMDB 搜索" in o["steps"][1]
                   and "季结构" in o["steps"][2]
                   and "AI 第二轮判定" in o["steps"][3]
-                  and "第1季" in o["steps"][3],
+                  and "第1季" in o["steps"][3]
+                  and "集数偏移 +12" in o["steps"][3],
                   str(o.get("steps")))
+            check("一体化正则：AI 第二轮一并产出 regex 并随结果返回",
+                  o.get("regex") == {"pattern": ".*\\.(mp4|mkv)$",
+                                     "replace": "{TASKNAME}.{SXX}E{E}.{EXT}"},
+                  str(o.get("regex")))
+            check("意图注入：第二轮 user 消息带改名意图（第一轮不带），out 返回实际使用的意图",
+                  len(ai_users) == 2
+                  and "改名意图（必须遵守）" not in ai_users[0]
+                  and "改名意图（必须遵守）" in ai_users[1]
+                  and "SxxExx" in ai_users[1]
+                  and o.get("intent") == "视频和字幕都重命名成「任务名 SxxExx.扩展名」格式",
+                  str((ai_users, o.get("intent"))))
+            check("意图注入：steps 提示改名正则已按意图生成",
+                  any(("已按意图" in s) for s in (o.get("steps") or [])),
+                  str(o.get("steps")))
+            check("正则自检：{E} 提取 26 加偏移 12=38 超出第 1 季 25 集 → steps 警告",
+                  any(("正则自检警告" in s and "超出" in s) for s in (o.get("steps") or [])),
+                  str(o.get("steps")))
+            calls3 = []
+            users3 = []
+
+            def chat_seq3(cfg, messages):
+                calls3.append(messages[0]["content"])
+                users3.append(messages[-1]["content"])
+                if len(calls3) == 1:
+                    return '{"name": "测试剧", "year": "2021", "type": "tv", "season": 2}'
+                return ('{"tmdb_id": 123, "season": 1, "ep_offset": 12, '
+                        '"regex": {"pattern": ".*\\\\.(mp4|mkv)$", "replace": "{TASKNAME}.{SXX}E{E}.{EXT}"}, '
+                        '"reason": "绝对集数编号", "groups": {}}')
+
+            qas_relay._ai_chat = chat_seq3
+            # 本用例不配 ai_last_intent：验证未配置意图时行为不变
+            with open(qas_relay.CFG_FILE, "w", encoding="utf-8") as f:
+                json.dump({"ai_url": "https://ai.example/v4/chat/completions",
+                           "ai_key": "sk-test", "ai_model": "glm-4-flash",
+                           "tmdb_key": "tmdbk",
+                           "tmdb_path": "/{分组}/{片名} ({年份}) [tmdbid-{tmdb}]/{季}"}, f)
+            code, body = _req(relay_url + "ai/tmdb", method="POST",
+                              data=json.dumps({"taskname": "测试剧",
+                                               "names": ["测试剧 第10集.mp4"]}).encode("utf-8"))
+            o3 = json.loads(body)
+            check("正则自检：集号在范围内（10+12=22≤25）→ steps 通过且 regex 照常返回",
+                  any(("正则自检" in s and "模拟改名通过" in s) for s in (o3.get("steps") or []))
+                  and o3.get("regex", {}).get("pattern") == ".*\\.(mp4|mkv)$",
+                  str(o3.get("steps")))
+            check("未配置意图：第二轮 user 消息不带改名意图，out 不返回 intent",
+                  len(users3) == 2 and "改名意图" not in users3[1]
+                  and "intent" not in o3,
+                  str((users3, o3.get("intent"))))
         finally:
             qas_relay._tmdb_get = old_get
     finally:
@@ -1242,6 +1325,7 @@ def _run_http_cases():
 
 for case in [case_r1_defined, case_r2_undefined_warning, case_r3_link_subdir_paths,
              case_r4_fallback_paths, case_r5_enter_subdir, case_r6_exists_flag,
+             case_r7_season_offset,
              case_v_preview_errors, case_b_bind_conflict, case_a_ai_regex, case_a_ai_tmdb]:
     case()
     print("")

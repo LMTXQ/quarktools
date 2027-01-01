@@ -2609,11 +2609,12 @@ async function test36_aiPreviewOnly() {
 
 /* 用例 37：AI 影视识别 —— aiTmdbTask 读取分享文件名（正则置空，读取失败
  * 不挡识别）、/ai/tmdb 请求体带任务名与文件名、结果渲染（识别摘要、季核对
- * 结论、tmdb 徽章、三字段预览行、逐项应用/全部应用/重新生成按钮）、
- * tmdbApplyField 单独回写所选字段、tmdbApply 全部回写（候选无分组时清掉旧
+ * 结论、tmdb 徽章、三字段预览行、逐项应用/应用选中/重新生成按钮）、
+ * tmdbApplyField 单独回写所选字段、tmdbApply 按勾选回写（候选无分组时清掉旧
  * group）、AI 卡片有路径格式/识别提示词输入框、无链接任务直接用任务名识别
- * （剧集路径含 Season）、错误路径（ok:false 可读提示 / 网络异常 /
- * 无标题无链接前置提醒） */
+ * （剧集路径含 Season）、按意图生成徽章 + 预览改名（tmdbPreview 临时覆盖
+ * 正则/任务名/季/偏移不写任务，工具条 tmdbApplyOverride 应用）、错误路径
+ * （ok:false 可读提示 / 网络异常 / 无标题无链接前置提醒） */
 async function test37_aiTmdbRecognize() {
   console.log('[用例37] AI 影视识别：读文件名 → TMDB 匹配 → 填入保存路径');
   var previewBodies = [];
@@ -2644,10 +2645,24 @@ async function test37_aiTmdbRecognize() {
   ];
   var sb = loadPage({ fetch: fetchRouter(routes) });
   fillCommonForm(sb);
+  sb.AI_INTENTS = ['只要 mp4 视频', '保留季数集数'];
   var err = null;
-  try { await sb.aiTmdbTask(0); } catch (e) { err = e; }
+  var p1 = sb.aiTmdbTask(0);
+  for (var w = 0; w < 60 && !sb.cfmResolveFn; w++) await flush(5);
+  var chipHtml = sb.document.getElementById('cfmChips').innerHTML;
+  check('意图弹窗：常用意图快捷按钮渲染（preset-chip）',
+    chipHtml.indexOf('preset-chip') >= 0 && chipHtml.indexOf('只要 mp4 视频') >= 0
+      && chipHtml.indexOf('保留季数集数') >= 0, chipHtml);
+  sb.cfmChipPick(0);
+  check('点选常用意图：填入输入框',
+    sb.document.getElementById('cfmInput').value === '只要 mp4 视频');
+  sb.cfmResolve(true);
+  try { await p1; } catch (e) { err = e; }
   await flush();
   check('aiTmdbTask 正常完成（不抛异常）', !err, err && err.stack);
+  check('识别前意图弹窗：点选的意图随 /ai/tmdb 请求体传给中继',
+    tmdbBodies.length === 1 && tmdbBodies[0].intent === '只要 mp4 视频',
+    JSON.stringify(tmdbBodies[0] || {}));
   check('读取文件名走 /quark/preview 且 pattern/replace 置空',
     previewBodies.length === 1 && previewBodies[0].task.pattern === ''
       && previewBodies[0].task.replace === '',
@@ -2672,20 +2687,32 @@ async function test37_aiTmdbRecognize() {
     html.indexOf('任务名称') >= 0 && html.indexOf('<b>流浪地球 (2019)</b>') >= 0
       && html.indexOf('任务分组') >= 0 && html.indexOf('<b>科幻电影</b>') >= 0
       && html.indexOf('保存路径') >= 0, html);
-  check('结果渲染：逐项应用 + 全部应用按钮',
+  check('结果渲染：逐项应用 + 应用选中按钮',
     html.indexOf("tmdbApplyField(0, 'taskname')") >= 0
       && html.indexOf("tmdbApplyField(0, 'savepath')") >= 0
-      && html.indexOf('全部应用') >= 0, html);
-  check('结果渲染：全部应用与重新生成同排等宽按钮',
+      && html.indexOf('应用选中') >= 0
+      && html.indexOf('全部应用') < 0, html);
+  check('结果渲染：字段行带勾选框且默认全选',
+    html.indexOf('type="checkbox"') >= 0
+      && html.indexOf("tmdbToggle(0, 'taskname'") >= 0
+      && html.split('type="checkbox"').length === html.split(' checked').length, html);
+  check('结果渲染：应用选中与重新生成同排等宽按钮',
     html.indexOf('重新生成') >= 0 && html.indexOf('aiTmdbTask(0)') >= 0
       && html.indexOf('display:flex;gap:8px;margin:6px 0 0') >= 0, html);
-  check('结果渲染：识别过程 steps 逐步展示',
-    html.indexOf('识别过程') >= 0 && html.indexOf('AI 提取片名') >= 0
-      && html.indexOf('TMDB 搜索') >= 0, html);
+  check('结果渲染：结果弹窗不再展示识别流程（步骤条只在等待弹窗）',
+    html.indexOf('class="steps"') < 0 && html.indexOf('识别过程：') < 0, html);
+  var wh = sb.tmdbStepsHtml(2);
+  check('等待动画：tmdbStepsHtml 按进度点亮（done/cur/未到）',
+    wh.indexOf('done') >= 0 && wh.indexOf('cur') >= 0
+      && wh.indexOf('TMDB 获取结果') >= 0 && wh.indexOf('AI 识别') >= 0, wh);
   check('结果渲染：每个候选带 TMDB 链接按钮（movie 类型）',
     html.indexOf('themoviedb.org/movie/390043') >= 0
       && html.indexOf('themoviedb.org/movie/693134') >= 0, html);
   check('结果渲染：摘要带分组徽章', html.indexOf('科幻电影') >= 0, html);
+  check('结果渲染：中继未返回 regex 时不渲染正则行',
+    html.indexOf('匹配表达式') < 0 && html.indexOf('替换模板') < 0, html);
+  check('结果渲染：无 regex 时也不渲染「预览改名」按钮',
+    html.indexOf('预览改名') < 0 && html.indexOf('tmdbPreview') < 0, html);
   check('AI 卡片存在路径格式、分组规则与识别提示词输入框',
     !!sb.document.getElementById('tmdbPath') && !!sb.document.getElementById('tmdbGroupRule')
       && !!sb.document.getElementById('tmdbPrompt'),
@@ -2717,32 +2744,73 @@ async function test37_aiTmdbRecognize() {
     sb.state.tasklist[0].group === '科幻电影', JSON.stringify(sb.state.tasklist[0]));
   check('tmdbApply：越界下标安全返回', sb.tmdbApply(9) === undefined);
 
+  /* 勾选逻辑：取消勾选的字段不随「应用选中」回写，恢复勾选后可再应用 */
+  sb.state.tasklist[0].savepath = '/旧路径';
+  sb.state.tasklist[0].taskname = '手动名';
+  sb.tmdbToggle(1, 'savepath', false, null);
+  sb.tmdbApply(1);
+  check('应用选中：未勾选的保存路径不回写',
+    sb.state.tasklist[0].savepath === '/旧路径', JSON.stringify(sb.state.tasklist[0]));
+  check('应用选中：已勾选的任务名称照常回写',
+    sb.state.tasklist[0].taskname === '流浪地球2 (2023)', JSON.stringify(sb.state.tasklist[0]));
+  sb.tmdbToggle(1, 'savepath', true, null);
+  sb.tmdbApply(1);
+  check('应用选中：恢复勾选后路径可再次回写',
+    sb.state.tasklist[0].savepath === '/电影/流浪地球2 (2023) [tmdbid-693134]/',
+    JSON.stringify(sb.state.tasklist[0]));
+
   /* 无分享链接：直接用任务名识别，不发 preview；剧集路径含 Season */
   var preview2 = [];
   var sb2 = loadPage({ fetch: fetchRouter([
-    { url: '/quark/preview', body: function () { preview2.push(1); return { ok: true, list: [], paths: [] }; } },
+    { url: '/quark/preview', body: function (url, opts) {
+        preview2.push(JSON.parse((opts && opts.body) || '{}'));
+        return { ok: true, list: [
+          { name: '第13集.mp4', dir: false, match: true, re_name: '测试剧.S01E13.mp4' }
+        ], paths: [], total: 1, matched: 1, dir_count: 0 };
+      } },
     { url: '/ai/tmdb', body: { ok: true,
       extracted: { name: '测试剧', year: '2021', type: 'tv', season: 2 },
-      season_check: { tmdb_id: 123, season: 1, reason: '文件名集号为绝对集数编号' },
+      steps: ['AI 提取片名：《测试剧》剧集（2021）',
+        '正则自检警告：「第13集.mp4」提取集号 13 加偏移 +12=25，超出第1季共12集'],
+      season_check: { tmdb_id: 123, season: 1, ep_offset: 12, reason: '文件名集号为绝对集数编号' },
+      regex: { pattern: '.*\.(mp4|mkv)$', replace: '{TASKNAME}.{SXX}E{E}.{EXT}' },
+      intent: '视频和字幕都重命名成「任务名 SxxExx.扩展名」格式',
       results: [{ tmdb_id: 123, name: '测试剧', year: '2020', type: 'tv', checked: true,
         taskname: '测试剧',
         savepath: '/剧集/测试剧 (2020) [tmdbid-123]/Season 01/' }] } },
   ]) });
   sb2.state.tasklist.push({ taskname: '测试剧 第二季', shareurl: '', savepath: '/t',
     pattern: '', replace: '' });
-  await sb2.aiTmdbTask(0);
+  var p2 = sb2.aiTmdbTask(0);
+  await answerDialog(sb2, true);
+  await p2;
   await flush();
   check('无链接任务：不发 preview 请求，直接识别',
     preview2.length === 0, JSON.stringify(preview2));
   var html2 = sb2.document.getElementById('modalBody').innerHTML;
   check('剧集渲染：摘要含「剧集 第2季」（第一轮提取）',
     html2.indexOf('剧集 第2季') >= 0, html2);
-  check('剧集渲染：季核对结论（修正为第1季 + 判定依据 + 已核对徽章）',
-    html2.indexOf('季核对') >= 0 && html2.indexOf('第1季') >= 0
-      && html2.indexOf('绝对集数编号') >= 0
+  check('剧集渲染：季核对结论（修正为第1季 + 已核对徽章）',
+    html2.indexOf('季核对为第1季') >= 0
       && html2.indexOf('✓ 季已核对') >= 0, html2);
+  check('剧集渲染：集数偏移结论（+12）',
+    html2.indexOf('集数偏移 +12') >= 0, html2);
   check('剧集渲染：路径用核对后的 Season 01（补零）',
     html2.indexOf('/Season 01/') >= 0, html2);
+  check('一体化渲染：候选带匹配表达式/替换模板行（可单独应用）',
+    html2.indexOf('匹配表达式') >= 0 && html2.indexOf('替换模板') >= 0
+      && html2.indexOf("tmdbApplyField(0, 'pattern')") >= 0
+      && html2.indexOf('{TASKNAME}.{SXX}E{E}.{EXT}') >= 0, html2);
+  check('一体化渲染：「预览改名」按钮保留 + 意图括注不再渲染',
+    html2.indexOf('已按意图') < 0
+      && html2.indexOf('任务名 SxxExx.扩展名') < 0
+      && html2.indexOf('tmdbPreview(0)') >= 0, html2);
+  check('结果渲染：摘要一行带核对与正则结论（季核对第1季 + 强制季号 + 偏移 + 正则已生成）',
+    html2.indexOf('季核对为第1季') >= 0 && html2.indexOf('集数偏移 +12') >= 0
+      && html2.indexOf('强制季号 1') >= 0
+      && html2.indexOf('改名正则已生成') >= 0, html2);
+  check('结果渲染：自检警告保留为短警告条',
+    html2.indexOf('正则自检警告') >= 0 && html2.indexOf('识别过程：') < 0, html2);
 
   /* 候选无分组：应用后清掉任务旧 group */
   sb2.tmdbApply(0);
@@ -2751,13 +2819,80 @@ async function test37_aiTmdbRecognize() {
     JSON.stringify(sb2.state.tasklist[0]));
   check('tmdbApply：候选无分组时清掉旧 group',
     sb2.state.tasklist[0].group === undefined, JSON.stringify(sb2.state.tasklist[0]));
+  check('tmdbApply：季核对回写强制季与集数偏移到任务',
+    sb2.state.tasklist[0].season === 1 && sb2.state.tasklist[0].ep_offset === 12,
+    JSON.stringify(sb2.state.tasklist[0]));
+  check('tmdbApply：一体化正则回写任务 pattern/replace',
+    sb2.state.tasklist[0].pattern === '.*\.(mp4|mkv)$'
+      && sb2.state.tasklist[0].replace === '{TASKNAME}.{SXX}E{E}.{EXT}',
+    JSON.stringify(sb2.state.tasklist[0]));
+
+  /* 覆盖确认：任务已有手写正则时先确认再覆盖；取消则保留手写正则 */
+  sb2.state.tasklist[0].pattern = '手工\.mp4$';
+  sb2.state.tasklist[0].replace = '手工.{EXT}';
+  sb2.tmdbApply(0);
+  await answerDialog(sb2, true);
+  await flush();
+  check('tmdbApply：确认后覆盖手写正则',
+    sb2.state.tasklist[0].pattern === '.*\.(mp4|mkv)$'
+      && sb2.state.tasklist[0].replace === '{TASKNAME}.{SXX}E{E}.{EXT}',
+    JSON.stringify(sb2.state.tasklist[0]));
+  sb2.state.tasklist[0].pattern = '手工\.mp4$';
+  sb2.state.tasklist[0].replace = '手工.{EXT}';
+  sb2.tmdbApply(0);
+  await answerDialog(sb2, false);
+  await flush();
+  check('tmdbApply：取消覆盖时保留手写正则',
+    sb2.state.tasklist[0].pattern === '手工\.mp4$'
+      && sb2.state.tasklist[0].replace === '手工.{EXT}',
+    JSON.stringify(sb2.state.tasklist[0]));
+
+  /* 预览改名：识别结果临时覆盖任务预览（正则/任务名/季/偏移），不写回任务字段 */
+  sb2.state.tasklist[0].shareurl = 'https://pan.quark.cn/s/pvtest1';
+  sb2.state.tasklist[0].taskname = '手动名';
+  sb2.state.cookies.push('__uid=1; __puus=x');
+  var err2 = null;
+  try { await sb2.tmdbPreview(0); } catch (e) { err2 = e; }
+  await flush();
+  var pvB = preview2[preview2.length - 1];
+  check('tmdbPreview 正常完成且发起预览请求',
+    !err2 && preview2.length === 1, (err2 && err2.stack) || JSON.stringify(preview2));
+  check('预览请求：正则/任务名/季/偏移全部临时覆盖',
+    pvB && pvB.task.pattern === '.*\.(mp4|mkv)$'
+      && pvB.task.replace === '{TASKNAME}.{SXX}E{E}.{EXT}'
+      && pvB.task.taskname === '测试剧'
+      && pvB.task.season === 1 && pvB.task.ep_offset === 12,
+    JSON.stringify(pvB && pvB.task));
+  check('任务字段未被写入（手动名与手写正则保留）',
+    sb2.state.tasklist[0].taskname === '手动名'
+      && sb2.state.tasklist[0].pattern === '手工\.mp4$'
+      && sb2.state.tasklist[0].replace === '手工.{EXT}',
+    JSON.stringify(sb2.state.tasklist[0]));
+  var pvHtml = sb2.document.getElementById('modalBody').innerHTML;
+  check('预览弹窗：识别工具条（应用到任务/重新生成）与「尚未写入任务」提示',
+    pvHtml.indexOf('tmdbApplyOverride()') >= 0
+      && pvHtml.indexOf('aiTmdbTask(0)') >= 0
+      && pvHtml.indexOf('尚未写入任务') >= 0,
+    pvHtml.slice(-300));
+
+  /* 工具条应用：等价「全部应用」（覆盖手写正则需确认） */
+  sb2.tmdbApplyOverride();
+  await answerDialog(sb2, true);
+  await flush();
+  check('tmdbApplyOverride：确认后识别正则回写任务',
+    sb2.state.tasklist[0].pattern === '.*\.(mp4|mkv)$'
+      && sb2.state.tasklist[0].replace === '{TASKNAME}.{SXX}E{E}.{EXT}'
+      && sb2.state.tasklist[0].taskname === '测试剧',
+    JSON.stringify(sb2.state.tasklist[0]));
 
   /* 错误路径 1：ok:false → 弹窗显示上游 message */
   var sb3 = loadPage({ fetch: fetchRouter([
     { url: '/ai/tmdb', body: { ok: false, message: 'TMDB API Key 尚未配置：请到「AI 助手」卡片填写' } },
   ]) });
   sb3.state.tasklist.push({ taskname: 'T3', shareurl: '', savepath: '/t3', pattern: '', replace: '' });
-  await sb3.aiTmdbTask(0);
+  var p3 = sb3.aiTmdbTask(0);
+  await answerDialog(sb3, true);
+  await p3;
   await flush();
   check('ok:false：弹窗显示可读提示（含卡片指引）',
     sb3.document.getElementById('modalBody').innerHTML.indexOf('尚未配置') >= 0
@@ -2768,7 +2903,9 @@ async function test37_aiTmdbRecognize() {
     { url: '/ai/tmdb', reject: '网络断了' },
   ]) });
   sb4.state.tasklist.push({ taskname: 'T4', shareurl: '', savepath: '/t4', pattern: '', replace: '' });
-  await sb4.aiTmdbTask(0);
+  var p4 = sb4.aiTmdbTask(0);
+  await answerDialog(sb4, true);
+  await p4;
   await flush();
   check('网络异常：弹窗显示请求失败提示',
     sb4.document.getElementById('modalBody').innerHTML.indexOf('请求失败') >= 0);
